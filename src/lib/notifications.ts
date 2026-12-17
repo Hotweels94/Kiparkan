@@ -6,15 +6,17 @@ import { Platform } from 'react-native';
 
 import { supabase } from './supabase';
 
-// Notification reçue app ouverte : on l'affiche quand même en bannière.
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
+// Notification reçue app ouverte : on l'affiche quand même en bannière (pas de push sur le web).
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+    }),
+  });
+}
 
 async function ensureAndroidChannel() {
   if (Platform.OS !== 'android') return;
