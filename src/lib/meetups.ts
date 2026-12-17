@@ -1,0 +1,188 @@
+import type { Enums } from './database.types';
+import { toPoint, type AddressResult } from './geocoding';
+import { supabase } from './supabase';
+import type { TransportMode } from './transport';
+
+/** Un rendez-vous passe dans l'historique 3 h après l'heure d'arrivée. */
+export const HISTORY_DELAY_MS = 3 * 60 * 60 * 1000;
+/** On ne crée pas de rendez-vous à plus de 6 mois. */
+export const MAX_MONTHS_AHEAD = 6;
+export const TITLE_MAX = 60;
+
+export type MemberResponse = Enums<'member_response'>;
+
+export type MeetupPerson = {
+  userId: string;
+  firstName: string;
+  avatarUrl: string | null;
+  role: Enums<'member_role'>;
+  response: MemberResponse;
+};
+
+export type Meetup = {
+  id: string;
+  title: string;
+  placeName: string | null;
+  address: string;
+  latitude: number | null;
+  longitude: number | null;
+  arriveAt: Date;
+  status: Enums<'meetup_status'>;
+  inviteCode: string;
+  organizerId: string;
+  members: MeetupPerson[];
+};
+
+/** Point de départ choisi par un membre. */
+export type Departure = {
+  kind: 'home' | 'work' | 'position' | 'address';
+  label: string;
+  latitude: number;
+  longitude: number;
+};
+
+const MEETUP_COLUMNS =
+  'id, title, place_name, address, latitude, longitude, arrive_at, status, invite_code, organizer_id, meetup_members(user_id, role, response, profiles(first_name, avatar_url))';
+
+type MeetupRow = {
+  id: string;
+  title: string | null;
+  place_name: string | null;
+  address: string;
+  latitude: number | null;
+  longitude: number | null;
+  arrive_at: string;
+  status: Enums<'meetup_status'>;
+  invite_code: string;
+  organizer_id: string;
+  meetup_members: {
+    user_id: string;
+    role: Enums<'member_role'>;
+    response: MemberResponse;
+    profiles: { first_name: string | null; avatar_url: string | null } | null;
+  }[];
+};
+
+function toMeetup(row: MeetupRow): Meetup {
+  const members = row.meetup_members
+    .map((m) => ({
+      userId: m.user_id,
+      firstName: m.profiles?.first_name ?? 'Invité',
+      avatarUrl: m.profiles?.avatar_url ?? null,
+      role: m.role,
+      response: m.response,
+    }))
+    // L'organisateur d'abord, puis ceux qui viennent, puis les autres.
+    .sort((a, b) => rank(a) - rank(b) || a.firstName.localeCompare(b.firstName, 'fr'));
+  return {
+    id: row.id,
+    title: row.title?.trim() || row.place_name || 'Rendez-vous',
+    placeName: row.place_name,
+    address: row.address,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    arriveAt: new Date(row.arrive_at),
+    status: row.status,
+    inviteCode: row.invite_code,
+    organizerId: row.organizer_id,
+    members,
+  };
+}
+
+function rank(person: MeetupPerson) {
+  if (person.role === 'organizer') return 0;
+  if (person.response === 'going') return 1;
+  if (person.response === 'pending') return 2;
+  return 3;
+}
+
+/** Vrai tant que le rendez-vous est à venir (pas annulé, moins de 3 h après l'arrivée). */
+export function isUpcoming(meetup: Meetup, now = Date.now()) {
+  return meetup.status === 'scheduled' && meetup.arriveAt.getTime() + HISTORY_DELAY_MS > now;
+}
+
+export function countResponses(meetup: Meetup) {
+  return {
+    going: meetup.members.filter((m) => m.response === 'going').length,
+    pending: meetup.members.filter((m) => m.response === 'pending').length,
+  };
+}
+
+/** Tous les rendez-vous dont je suis membre (la sécurité Supabase filtre côté serveur). */
+export async function fetchMyMeetups(): Promise<Meetup[]> {
+  const { data, error } = await supabase.from('meetups').select(MEETUP_COLUMNS).order('arrive_at');
+  if (error) throw error;
+  return ((data ?? []) as unknown as MeetupRow[]).map(toMeetup);
+}
+
+export async function fetchMeetup(id: string): Promise<Meetup | null> {
+  const { data, error } = await supabase.from('meetups').select(MEETUP_COLUMNS).eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data ? toMeetup(data as unknown as MeetupRow) : null;
+}
+
+export async function createMeetup(input: {
+  title: string;
+  placeName: string | null;
+  place: AddressResult;
+  arriveAt: Date;
+}) {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) throw new Error('Non connecté');
+  const { data, error } = await supabase
+    .from('meetups')
+    .insert({
+      organizer_id: auth.user.id,
+      title: input.title.trim() || null,
+      place_name: input.placeName?.trim() || null,
+      address: input.place.label,
+      location: toPoint(input.place.latitude, input.place.longitude),
+      arrive_at: input.arriveAt.toISOString(),
+    })
+    .select('id')
+    .single();
+  if (error) throw error;
+  return data.id;
+}
+
+/** Enregistre d'où je pars et comment. Le calcul de l'heure de départ se fait côté serveur (lot 5). */
+export async function saveMyDeparture(meetupId: string, departure: Departure | null, transport: TransportMode) {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) throw new Error('Non connecté');
+  const values = departure
+    ? { origin: toPoint(departure.latitude, departure.longitude), origin_label: departure.label, transport }
+    : { transport };
+  const { error } = await supabase
+    .from('meetup_members')
+    .update(values)
+    .eq('meetup_id', meetupId)
+    .eq('user_id', auth.user.id);
+  if (error) throw error;
+}
+
+export async function fetchMyDeparture(meetupId: string) {
+  const { data, error } = await supabase.rpc('get_my_departure', { p_meetup_id: meetupId });
+  if (error) throw error;
+  const row = data?.[0];
+  if (!row) return null;
+  const departure: Departure | null =
+    row.origin_latitude != null && row.origin_longitude != null
+      ? {
+          kind: 'address',
+          label: row.origin_label ?? 'Mon départ',
+          latitude: row.origin_latitude,
+          longitude: row.origin_longitude,
+        }
+      : null;
+  return { departure, transport: row.transport as TransportMode | null };
+}
+
+export async function cancelMeetup(id: string) {
+  const { error } = await supabase.from('meetups').update({ status: 'cancelled' }).eq('id', id);
+  if (error) throw error;
+}
+
+/** Message envoyé avec le code d'invitation (le lien d'invitation arrive au lot 4). */
+export function inviteMessage(meetup: Meetup, organizerName: string, when: string) {
+  return `${organizerName} t'invite à « ${meetup.title} » ${when}. Rejoins le groupe sur Kiparkan avec le code ${meetup.inviteCode}.`;
+}

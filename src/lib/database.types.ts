@@ -85,7 +85,9 @@ export type Database = {
           created_at: string
           id: string
           invite_code: string
+          latitude: number | null
           location: unknown
+          longitude: number | null
           organizer_id: string
           place_name: string | null
           status: Database["public"]["Enums"]["meetup_status"]
@@ -183,7 +185,9 @@ export type Database = {
           id: string
           kind: Database["public"]["Enums"]["place_kind"]
           label: string
+          latitude: number | null
           location: unknown
+          longitude: number | null
           user_id: string
         }
         Insert: {
@@ -303,6 +307,15 @@ export type Database = {
           trip_minutes: number
           unlocked: boolean
           user_id: string
+        }[]
+      }
+      get_my_departure: {
+        Args: { p_meetup_id: string }
+        Returns: {
+          origin_label: string
+          origin_latitude: number
+          origin_longitude: number
+          transport: Database["public"]["Enums"]["transport_mode"]
         }[]
       }
       join_meetup: { Args: { p_code: string }; Returns: string }

@@ -1,0 +1,283 @@
+import * as Clipboard from 'expo-clipboard';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Alert, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
+
+import { Kip } from '@/components/kip/Kip';
+import { Avatar, Badge, Button, Card, EmptyState, Icon, IconButton, Screen, Text } from '@/components/ui';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { useAuth } from '@/lib/auth';
+import { formatDayLabel, formatTime } from '@/lib/format';
+import {
+  cancelMeetup,
+  countResponses,
+  fetchMeetup,
+  fetchMyDeparture,
+  inviteMessage,
+  isUpcoming,
+  type Departure,
+  type Meetup,
+  type MemberResponse,
+} from '@/lib/meetups';
+import { transportIcon, transportLabel, type TransportMode } from '@/lib/transport';
+
+const RESPONSE_LABEL: Record<MemberResponse, string> = {
+  going: 'Vient',
+  pending: 'En attente',
+  not_going: 'Ne vient pas',
+};
+
+const RESPONSE_COLOR: Record<MemberResponse, string> = {
+  going: Colors.success,
+  pending: Colors.textSecondary,
+  not_going: Colors.danger,
+};
+
+function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** Page d'un rendez-vous (V2-E12 et suivants) : infos, mon départ, code à partager, participants. */
+export default function MeetupScreen() {
+  const { id, nouveau } = useLocalSearchParams<{ id: string; nouveau?: string }>();
+  const { session, profile } = useAuth();
+  const userId = session?.user.id;
+  const [meetup, setMeetup] = useState<Meetup | null>(null);
+  const [mine, setMine] = useState<{ departure: Departure | null; transport: TransportMode | null } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [m, d] = await Promise.all([fetchMeetup(id), fetchMyDeparture(id)]);
+      setMeetup(m);
+      setMine(d);
+      setFailed(false);
+    } catch (e) {
+      console.warn(e);
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  if (loading) {
+    return (
+      <Screen scroll={false} contentStyle={styles.center}>
+        <ActivityIndicator color={Colors.pink} />
+      </Screen>
+    );
+  }
+
+  if (!meetup) {
+    return (
+      <Screen>
+        <IconButton icon="back" onPress={back} accessibilityLabel="Retour" />
+        <EmptyState
+          title={failed ? 'Pas de connexion' : 'Rendez-vous introuvable'}
+          message={
+            failed
+              ? "Kip n'arrive pas à charger ce rendez-vous. Vérifie ta connexion."
+              : "Il a peut-être été supprimé, ou tu ne fais plus partie du groupe."
+          }
+          actionLabel={failed ? 'Réessayer' : "Retour à l'accueil"}
+          onAction={failed ? load : () => router.replace('/')}
+        />
+      </Screen>
+    );
+  }
+
+  const isOrganizer = meetup.organizerId === userId;
+  const upcoming = isUpcoming(meetup);
+  const cancelled = meetup.status === 'cancelled';
+  const { going, pending } = countResponses(meetup);
+  const day = formatDayLabel(meetup.arriveAt);
+  const relativeDays = ['Ce soir', "Aujourd'hui", 'Demain'];
+  const when = `${relativeDays.includes(day) ? day.toLowerCase() : `le ${day}`} à ${formatTime(meetup.arriveAt)}`;
+  const organizerName = meetup.members.find((m) => m.role === 'organizer')?.firstName ?? profile?.first_name ?? '';
+
+  const share = async () => {
+    try {
+      await Share.share({ message: inviteMessage(meetup, organizerName, when) });
+    } catch (e) {
+      console.warn(e);
+    }
+  };
+
+  const copyCode = async () => {
+    await Clipboard.setStringAsync(meetup.inviteCode);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const doCancel = async () => {
+    setCancelling(true);
+    try {
+      await cancelMeetup(meetup.id);
+      await load();
+    } catch (e) {
+      console.warn(e);
+      Alert.alert('Oups', "Le rendez-vous n'a pas pu être annulé. Réessaie.");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const confirmCancel = () => {
+    const message = 'Tout le groupe verra que le rendez-vous est annulé.';
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm?.(`Annuler le rendez-vous ? ${message}`)) doCancel();
+      return;
+    }
+    Alert.alert('Annuler le rendez-vous ?', message, [
+      { text: 'Garder', style: 'cancel' },
+      { text: 'Annuler le RDV', style: 'destructive', onPress: doCancel },
+    ]);
+  };
+
+  return (
+    <Screen>
+      <View style={styles.header}>
+        <IconButton icon="back" onPress={back} accessibilityLabel="Retour" />
+        {cancelled ? <Badge tone="pink" label="Annulé" /> : !upcoming ? <Badge label="Passé" /> : null}
+      </View>
+
+      {nouveau === '1' && upcoming ? (
+        <View style={styles.created}>
+          <Kip pose="hello" size={84} />
+          <View style={styles.createdText}>
+            <Text variant="heading">Rendez-vous créé !</Text>
+            <Text secondary>Envoie le code à ta bande pour qu&apos;ils te rejoignent.</Text>
+          </View>
+        </View>
+      ) : null}
+
+      <Card>
+        <Badge
+          tone={upcoming ? 'blue' : 'neutral'}
+          icon={<Icon name="clock" size={14} strokeWidth={2.2} />}
+          label={`${capitalize(formatDayLabel(meetup.arriveAt))} · arrivée ${formatTime(meetup.arriveAt)}`}
+        />
+        <Text variant="title">{meetup.title}</Text>
+        <View style={styles.place}>
+          <Icon name="pin" size={18} color={Colors.orange} />
+          <View style={styles.placeTexts}>
+            {meetup.placeName ? <Text variant="bodyStrong">{meetup.placeName}</Text> : null}
+            <Text variant="caption" secondary>
+              {meetup.address}
+            </Text>
+          </View>
+        </View>
+      </Card>
+
+      {upcoming ? (
+        <Card onPress={() => router.push({ pathname: '/rdv/[id]/depart', params: { id: meetup.id } })}>
+          <View style={styles.rowBetween}>
+            <Text variant="overline">Mon départ</Text>
+            <Text variant="caption" color={Colors.pink}>
+              Modifier
+            </Text>
+          </View>
+          <View style={styles.place}>
+            <Icon name={transportIcon(mine?.transport)} size={20} color={Colors.orange} />
+            <View style={styles.placeTexts}>
+              <Text variant="bodyStrong">
+                {mine?.departure ? mine.departure.label : "Indique d'où tu pars"}
+              </Text>
+              <Text variant="caption" secondary>
+                {transportLabel(mine?.transport)}
+              </Text>
+            </View>
+          </View>
+          <Text variant="caption" secondary>
+            Ton heure de départ s&apos;affichera ici, calculée selon ton trajet.
+          </Text>
+        </Card>
+      ) : null}
+
+      {upcoming ? (
+        <Card>
+          <Text variant="overline">Inviter ta bande</Text>
+          <Pressable onPress={copyCode} accessibilityRole="button" accessibilityLabel={`Copier le code ${meetup.inviteCode}`}>
+            <Text style={styles.code}>{meetup.inviteCode}</Text>
+          </Pressable>
+          <Text variant="caption" secondary style={styles.centerText}>
+            {copied ? 'Code copié !' : 'Tes potes entrent ce code dans Kiparkan pour rejoindre le groupe.'}
+          </Text>
+          <Button label="Partager l'invitation" onPress={share} />
+          <Button label={copied ? 'Copié !' : 'Copier le code'} variant="secondary" onPress={copyCode} />
+        </Card>
+      ) : null}
+
+      <View style={styles.rowBetween}>
+        <Text variant="overline">Qui vient</Text>
+        <Text variant="caption" secondary>
+          {going} {going > 1 ? 'viennent' : 'vient'}
+          {pending > 0 ? ` · ${pending} en attente` : ''}
+        </Text>
+      </View>
+      <Card>
+        {meetup.members.map((member) => (
+          <View key={member.userId} style={styles.member}>
+            <Avatar id={member.userId} name={member.firstName} uri={member.avatarUrl} size={40} />
+            <View style={styles.placeTexts}>
+              <Text variant="bodyStrong">
+                {member.firstName}
+                {member.userId === userId ? ' (toi)' : ''}
+              </Text>
+              {member.role === 'organizer' ? (
+                <Text variant="caption" secondary>
+                  Organise
+                </Text>
+              ) : null}
+            </View>
+            <Text variant="caption" color={RESPONSE_COLOR[member.response]}>
+              {RESPONSE_LABEL[member.response]}
+            </Text>
+          </View>
+        ))}
+        {meetup.members.length === 1 && upcoming ? (
+          <Text variant="caption" secondary>
+            Personne d&apos;autre pour l&apos;instant. Partage le code pour inviter tes potes.
+          </Text>
+        ) : null}
+      </Card>
+
+      {isOrganizer && upcoming ? (
+        <Button label="Annuler le rendez-vous" variant="ghost" onPress={confirmCancel} loading={cancelling} />
+      ) : null}
+      <View style={styles.bottom} />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  center: { alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  created: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  createdText: { flex: 1, gap: 4 },
+  place: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  placeTexts: { flex: 1, gap: 2 },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  code: {
+    fontFamily: Fonts.black,
+    fontSize: 40,
+    letterSpacing: 8,
+    textAlign: 'center',
+    color: Colors.text,
+    paddingVertical: Spacing.sm,
+  },
+  centerText: { textAlign: 'center' },
+  member: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 4 },
+  bottom: { height: Spacing.xxl },
+});

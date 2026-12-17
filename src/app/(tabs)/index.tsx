@@ -1,22 +1,29 @@
 import { router } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { MeetupRow } from '@/components/meetup/MeetupRow';
 import { NextMeetupCard } from '@/components/meetup/NextMeetupCard';
 import { Avatar, EmptyState, Screen, Text } from '@/components/ui';
+import { Colors } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
-import { demoMeetups } from '@/lib/demo';
 import { formatToday } from '@/lib/format';
+import { countResponses, type Meetup } from '@/lib/meetups';
+import { useMyMeetups } from '@/lib/use-my-meetups';
 
-// Rendez-vous de démonstration jusqu'au lot 3, où ils viennent de Supabase.
+const openMeetup = (meetup: Meetup) => router.push({ pathname: '/rdv/[id]', params: { id: meetup.id } });
+
+/** Accueil (V2-E15) : prochain rendez-vous avec l'heure de départ, puis les suivants. */
 export default function HomeScreen() {
   const { profile } = useAuth();
   const firstName = profile?.first_name ?? '';
-  const [next, ...later] = demoMeetups;
+  const { loading, error, upcoming, refresh, refreshing, reload } = useMyMeetups();
+  const [next, ...later] = upcoming;
   const openNew = () => router.push('/rdv/nouveau');
 
   return (
-    <Screen withTabBar>
+    <Screen
+      withTabBar
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.pink} />}>
       <View style={styles.header}>
         <View style={styles.greeting}>
           <Text variant="caption">{formatToday()}</Text>
@@ -25,10 +32,30 @@ export default function HomeScreen() {
         <Avatar id={profile?.id} name={firstName} uri={profile?.avatar_url} size={48} />
       </View>
 
-      {next ? (
+      {loading ? (
+        <ActivityIndicator color={Colors.pink} style={styles.loader} />
+      ) : error && upcoming.length === 0 ? (
+        <EmptyState
+          title="Pas de connexion"
+          message="Kip n'arrive pas à charger tes rendez-vous. Vérifie ta connexion."
+          actionLabel="Réessayer"
+          onAction={reload}
+        />
+      ) : next ? (
         <>
           <Text variant="overline">Ton prochain rendez-vous</Text>
-          <NextMeetupCard {...next} />
+          <NextMeetupCard
+            title={next.title}
+            placeName={next.placeName ?? next.address}
+            arriveAt={next.arriveAt}
+            departAt={null}
+            tripLabel={null}
+            people={next.members
+              .filter((m) => m.response === 'going')
+              .map((m) => ({ id: m.userId, name: m.firstName }))}
+            {...countResponses(next)}
+            onPress={() => openMeetup(next)}
+          />
         </>
       ) : (
         <EmptyState
@@ -43,7 +70,13 @@ export default function HomeScreen() {
         <>
           <Text variant="overline">Plus tard</Text>
           {later.map((meetup) => (
-            <MeetupRow key={meetup.id} title={meetup.title} placeName={meetup.placeName} arriveAt={meetup.arriveAt} />
+            <MeetupRow
+              key={meetup.id}
+              title={meetup.title}
+              placeName={meetup.placeName ?? meetup.address}
+              arriveAt={meetup.arriveAt}
+              onPress={() => openMeetup(meetup)}
+            />
           ))}
         </>
       ) : null}
@@ -54,4 +87,5 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   greeting: { flex: 1, gap: 4 },
+  loader: { marginTop: 40 },
 });

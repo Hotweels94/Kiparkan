@@ -33,7 +33,13 @@
           "imageWidth": 76
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Kiparkan utilise ta position pour calculer ton trajet jusqu'au rendez-vous."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

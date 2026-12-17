@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import { ScrollView, StyleSheet, View, type ScrollViewProps, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, Spacing, TabBarSpace } from '@/constants/theme';
@@ -11,10 +11,12 @@ type Props = {
   withTabBar?: boolean;
   scroll?: boolean;
   contentStyle?: ViewStyle;
+  /** Tirer pour rafraîchir (RefreshControl), seulement avec scroll. */
+  refreshControl?: ScrollViewProps['refreshControl'];
 };
 
 /** Fond sombre avec la lueur bordeaux en haut, commun à tous les écrans. */
-export function Screen({ children, withTabBar, scroll = true, contentStyle }: Props) {
+export function Screen({ children, withTabBar, scroll = true, contentStyle, refreshControl }: Props) {
   const padding = [styles.content, withTabBar && { paddingBottom: TabBarSpace }, contentStyle];
   return (
     <View style={styles.root}>
@@ -26,7 +28,12 @@ export function Screen({ children, withTabBar, scroll = true, contentStyle }: Pr
       />
       <SafeAreaView style={styles.safe} edges={['top']}>
         {scroll ? (
-          <ScrollView contentContainerStyle={padding} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            contentContainerStyle={padding}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            refreshControl={refreshControl}>
             {children}
           </ScrollView>
         ) : (

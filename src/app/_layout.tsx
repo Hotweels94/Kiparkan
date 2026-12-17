@@ -72,6 +72,8 @@ function RootNavigator() {
       <Stack.Protected guard={ready}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="rdv/nouveau" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="rdv/[id]/index" />
+        <Stack.Screen name="rdv/[id]/depart" options={{ presentation: 'modal' }} />
       </Stack.Protected>
     </Stack>
   );

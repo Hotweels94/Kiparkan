@@ -2,7 +2,28 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import { Colors } from '@/constants/theme';
 
-export type IconName = 'home' | 'history' | 'plus' | 'bell' | 'user' | 'clock' | 'pin' | 'chevron';
+export type IconName =
+  | 'home'
+  | 'history'
+  | 'plus'
+  | 'bell'
+  | 'user'
+  | 'clock'
+  | 'pin'
+  | 'chevron'
+  | 'back'
+  | 'close'
+  | 'search'
+  | 'work'
+  | 'locate'
+  | 'share'
+  | 'copy'
+  | 'check'
+  | 'calendar'
+  | 'walk'
+  | 'bike'
+  | 'car'
+  | 'transit';
 
 type Props = { name: IconName; size?: number; color?: string; strokeWidth?: number };
 
@@ -44,6 +65,65 @@ export function Icon({ name, size = 22, color = Colors.text, strokeWidth = 2.4 }
         </>
       )}
       {name === 'chevron' && <Path d="M9 6l6 6-6 6" {...stroke} />}
+      {name === 'back' && <Path d="M15 6l-6 6 6 6" {...stroke} />}
+      {name === 'close' && <Path d="M6 6l12 12M18 6L6 18" {...stroke} />}
+      {name === 'search' && (
+        <>
+          <Circle cx="11" cy="11" r="7" {...stroke} />
+          <Path d="M20 20l-4-4" {...stroke} />
+        </>
+      )}
+      {name === 'work' && (
+        <>
+          <Path d="M4 8h16v11H4z" {...stroke} />
+          <Path d="M9 8V5h6v3M4 13h16" {...stroke} />
+        </>
+      )}
+      {name === 'locate' && <Path d="M3 11l18-8-8 18-2-8z" {...stroke} />}
+      {name === 'share' && (
+        <>
+          <Path d="M12 3v12M7 8l5-5 5 5" {...stroke} />
+          <Path d="M5 13v7h14v-7" {...stroke} />
+        </>
+      )}
+      {name === 'copy' && (
+        <>
+          <Path d="M9 9h11v11H9z" {...stroke} />
+          <Path d="M5 15H4V4h11v1" {...stroke} />
+        </>
+      )}
+      {name === 'check' && <Path d="M5 12l5 5 9-10" {...stroke} />}
+      {name === 'calendar' && (
+        <>
+          <Path d="M4 6h16v14H4z" {...stroke} />
+          <Path d="M4 10h16M8 3v4M16 3v4" {...stroke} />
+        </>
+      )}
+      {name === 'walk' && (
+        <>
+          <Circle cx="13" cy="4.5" r="1.8" {...stroke} />
+          <Path d="M10 21l2.5-6.5L15 17v4M8 12l3-4.5h3l2 4 2.5 1M12.5 14.5L11 7.5" {...stroke} />
+        </>
+      )}
+      {name === 'bike' && (
+        <>
+          <Circle cx="6" cy="16" r="3.5" {...stroke} />
+          <Circle cx="18" cy="16" r="3.5" {...stroke} />
+          <Path d="M6 16l4-8h5l3 8M10 8l3 8h-1M14 5h2" {...stroke} />
+        </>
+      )}
+      {name === 'car' && (
+        <>
+          <Path d="M4 16v-4l2-5h12l2 5v4z" {...stroke} />
+          <Path d="M4 12h16M7 16v3M17 16v3" {...stroke} />
+        </>
+      )}
+      {name === 'transit' && (
+        <>
+          <Path d="M6 4h12v12H6z" {...stroke} />
+          <Path d="M6 11h12M9 20l-1.5 1M15 20l1.5 1M9 16l-1 4M15 16l1 4" {...stroke} />
+        </>
+      )}
     </Svg>
   );
 }
