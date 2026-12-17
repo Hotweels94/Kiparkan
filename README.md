@@ -1,56 +1,63 @@
-# Welcome to your Expo app 👋
+# Kiparkan
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+« Qui part quand ? » : l'app qui dit à chaque membre d'un groupe d'amis à quelle heure partir pour arriver ensemble à l'heure.
 
-## Get started
+- Spécification V1 : https://claude.ai/artifact/2T8ErMoHbsT54PX4wXZDKa
+- Maquette de référence (maquette 2 « sombre dégradé », mascotte Kip) : https://claude.ai/artifact/Cmxpa8bCQzqM6xrPSx4CmR
 
-1. Install dependencies
+## Stack
 
-   ```bash
-   npm install
-   ```
+- Expo SDK 58, Expo Router, TypeScript (`src/app` = écrans)
+- Supabase (projet « kiparkan », région Paris) : Postgres + PostGIS, Auth, Realtime, Edge Functions
+- RevenueCat pour l'abonnement (lot 7)
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Lancer l'app
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Les clés publiques Supabase sont dans `.env` (clé publishable, faite pour être embarquée dans l'app).
+La clé secrète `service_role` ne doit jamais être mise dans ce dépôt.
 
-### Other setup steps
+Les notifications et la carte demandent une development build :
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```bash
+npx eas-cli@latest build --profile development --platform android   # ou ios
+```
 
-## Learn more
+## Vérifier avant de pousser
 
-To learn more about developing your project with Expo, look at the following resources:
+```bash
+npm run typecheck
+npm run lint
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Structure
 
-## Join the community
+```
+src/
+  app/                écrans (Expo Router)
+    (tabs)/           Accueil, Historique, Alertes, Profil + barre du bas flottante
+    rdv/nouveau.tsx   création de rendez-vous (modale)
+  components/
+    ui/               composants de base (Text, Button, Card, Badge, Avatar, Icon, Screen…)
+    kip/              la mascotte Kip en SVG
+    meetup/           cartes de rendez-vous
+  constants/theme.ts  couleurs, police Outfit, espacements de la maquette
+  lib/                client Supabase, types de la base, formats de date
+supabase/migrations/  schéma de la base (appliqué sur le projet Supabase)
+```
 
-Join our community of developers creating universal apps.
+## Avancement
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+1. [x] Socle : thème, composants, Kip, navigation
+2. [x] Comptes : connexion e-mail par code, prénom, onboarding
+3. [ ] Créer un rendez-vous
+4. [ ] Inviter et répondre
+5. [ ] Heure de départ (Navitia, OpenRouteService)
+6. [ ] Notifications
+7. [ ] Abonnement (RevenueCat)
+8. [ ] Finitions
+9. [ ] Bêta

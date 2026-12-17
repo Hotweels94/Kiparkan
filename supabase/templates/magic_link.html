@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="supported-color-schemes" content="dark">
+<title>Ton code Kiparkan</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&display=swap" rel="stylesheet">
+</head>
+<body style="margin:0;padding:0;background-color:#141113;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;">Ton code de connexion : {{ .Token }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#141113;background-image:radial-gradient(120% 60% at 50% 0%,#6B2A33 0%,#2A1A1D 45%,#141113 75%);">
+  <tr>
+    <td align="center" style="padding:40px 16px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:480px;">
+        <tr>
+          <td align="center" style="padding-bottom:20px;font-family:'Outfit',Arial,Helvetica,sans-serif;font-size:22px;font-weight:900;color:#FFFFFF;letter-spacing:-0.3px;">
+            Kiparkan
+          </td>
+        </tr>
+        <tr>
+          <td style="background-color:#242022;border:1px solid #3A3336;border-radius:28px;padding:32px 28px 28px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td align="center" style="padding-bottom:8px;">
+                  <img src="https://raw.githubusercontent.com/Hotweels94/kiparkan/main/assets/email/kip-hello.png" width="150" height="169" alt="Kip, le lièvre de Kiparkan, te fait coucou" style="display:block;border:0;outline:none;width:150px;height:auto;">
+                </td>
+              </tr>
+              <tr>
+                <td align="center" style="font-family:'Outfit',Arial,Helvetica,sans-serif;font-size:28px;line-height:32px;font-weight:700;color:#FFFFFF;padding-bottom:10px;">
+                  Ton code de connexion
+                </td>
+              </tr>
+              <tr>
+                <td align="center" style="font-family:'Outfit',Arial,Helvetica,sans-serif;font-size:16px;line-height:24px;color:#B7ACAF;padding-bottom:24px;">
+                  Tape ce code dans l'app pour te connecter. Pas de mot de passe à retenir.
+                </td>
+              </tr>
+              <tr>
+                <td align="center" style="padding-bottom:12px;">
+                  <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                      <td align="center" style="background-color:#E0476B;background-image:linear-gradient(100deg,#D8336A 0%,#E8602D 100%);border-radius:20px;padding:18px 28px;font-family:'Outfit','Courier New',monospace;font-size:38px;line-height:40px;font-weight:900;letter-spacing:10px;color:#FFFFFF;">
+                        {{ .Token }}
+                      </td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+              <tr>
+                <td align="center" style="font-family:'Outfit',Arial,Helvetica,sans-serif;font-size:13px;line-height:19px;color:#B7ACAF;padding-bottom:24px;">
+                  Ce code expire dans 1 heure.
+                </td>
+              </tr>
+              <tr>
+                <td style="border-top:1px solid #3A3336;padding-top:20px;font-family:'Outfit',Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#FFFFFF;">
+                  Content de te revoir ! Tes rendez-vous t'attendent.
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+        <tr>
+          <td align="center" style="padding:24px 12px 0;font-family:'Outfit',Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;color:#8C8285;">
+            Tu n'as rien demandé ? Ignore simplement cet e-mail, personne ne pourra se connecter sans ce code.<br>
+            Kiparkan, qui part quand ?
+          </td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+</body>
+</html>
