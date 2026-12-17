@@ -263,7 +263,7 @@ export type MemberTrip = {
 };
 
 export type TripRoute = {
-  provider?: 'navitia' | 'openrouteservice';
+  provider?: 'navitia' | 'idfm-prim' | 'openrouteservice';
   mode?: TransportMode;
   fallback_from?: TransportMode;
   distance_m?: number;

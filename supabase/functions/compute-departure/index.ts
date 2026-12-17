@@ -1,6 +1,7 @@
 // Calcule l'heure de départ des membres d'un rendez-vous (lot 5).
-// Transports en commun : Navitia. À pied, vélo, voiture : OpenRouteService.
-// Secrets à définir dans Supabase (Edge Functions > Secrets) : NAVITIA_TOKEN, ORS_API_KEY.
+// Transports en commun : Navitia (France), sinon le calculateur Île-de-France Mobilités (PRIM, même format).
+// À pied, vélo, voiture : OpenRouteService.
+// Secrets dans Supabase (Edge Functions > Secrets) : ORS_API_KEY, et NAVITIA_TOKEN ou IDFM_PRIM_KEY.
 //
 // POST { meetup_id: string, scope?: 'me' | 'all' }
 // 'me' (défaut) : seulement l'appelant. 'all' : tout le groupe, réservé à l'organisateur.
@@ -38,6 +39,17 @@ const ORS_PROFILES: Record<Exclude<Transport, 'transit'>, string> = {
   bike: 'cycling-regular',
   car: 'driving-car',
 };
+
+const MAX_WALK_FALLBACK_M = 3000;
+
+/** Distance à vol d'oiseau (formule de haversine). */
+function distanceMeters(a: Point, b: Point) {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const h =
+    Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -92,9 +104,23 @@ type NavitiaJourney = {
   sections?: NavitiaSection[];
 };
 
+/** Fournisseur de calcul en transports : Navitia s'il y a une clé, sinon PRIM (Île-de-France seulement). */
+function transitProvider(): { name: string; url: string; headers: Record<string, string> } {
+  const navitia = Deno.env.get('NAVITIA_TOKEN');
+  if (navitia) return { name: 'navitia', url: 'https://api.navitia.io/v1/journeys', headers: { Authorization: navitia } };
+  const prim = Deno.env.get('IDFM_PRIM_KEY');
+  if (prim) {
+    return {
+      name: 'idfm-prim',
+      url: 'https://prim.iledefrance-mobilites.fr/marketplace/v2/navitia/journeys',
+      headers: { apikey: prim },
+    };
+  }
+  throw new Error('Aucune clé de transports (NAVITIA_TOKEN ou IDFM_PRIM_KEY)');
+}
+
 async function transitTrip(from: Point, to: Point, arriveAt: Date): Promise<Trip | null> {
-  const token = Deno.env.get('NAVITIA_TOKEN');
-  if (!token) throw new Error('NAVITIA_TOKEN manquant');
+  const provider = transitProvider();
   const requested = toNavitiaLocal(arriveAt);
   const params = new URLSearchParams({
     from: `${from.lon};${from.lat}`,
@@ -103,17 +129,15 @@ async function transitTrip(from: Point, to: Point, arriveAt: Date): Promise<Trip
     datetime_represents: 'arrival',
     count: '3',
   });
-  const response = await fetch(`https://api.navitia.io/v1/journeys?${params}`, {
-    headers: { Authorization: token },
-  });
+  const response = await fetch(`${provider.url}?${params}`, { headers: provider.headers });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const id = body?.error?.id;
-    // Pas de trajet en transports (trop court, zone non couverte) : on laissera la marche prendre le relais.
+    // Pas de trajet en transports (trop court, zone non couverte) : la marche peut prendre le relais si c'est proche.
     if (id === 'no_solution' || id === 'unknown_object' || id === 'no_origin_nor_destination' || id === 'date_out_of_bounds') {
       return null;
     }
-    throw new Error(`Navitia ${response.status} ${id ?? ''}`);
+    throw new Error(`${provider.name} ${response.status} ${id ?? ''}`);
   }
   const journeys: NavitiaJourney[] = body.journeys ?? [];
   if (journeys.length === 0) return null;
@@ -126,7 +150,7 @@ async function transitTrip(from: Point, to: Point, arriveAt: Date): Promise<Trip
     leaveAt: new Date(arriveAt.getTime() - leadMs),
     durationSeconds: best.duration,
     route: {
-      provider: 'navitia',
+      provider: provider.name,
       mode: 'transit',
       duration_s: best.duration,
       transfers: best.nb_transfers ?? 0,
@@ -172,6 +196,8 @@ async function computeTrip(input: Input): Promise<Trip> {
   if (input.transport === 'transit') {
     const trip = await transitTrip(from, to, arriveAt);
     if (trip) return trip;
+    // Sans trajet en transports, on ne propose la marche que si c'est raisonnable.
+    if (distanceMeters(from, to) > MAX_WALK_FALLBACK_M) throw new Error('Pas de trajet en transports');
     const walk = await streetTrip('walk', from, to, arriveAt);
     return { ...walk, route: { ...walk.route, fallback_from: 'transit' } };
   }
