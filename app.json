@@ -7,9 +7,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "kiparkan",
     "userInterfaceStyle": "dark",
-    "ios": {
-      "icon": "./assets/expo.icon"
-    },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#141113",
@@ -30,7 +27,7 @@
         {
           "backgroundColor": "#141113",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 200
         }
       ],
       "expo-font",
@@ -44,7 +41,8 @@
         "expo-notifications",
         {
           "color": "#EE4E7A",
-          "defaultChannel": "default"
+          "defaultChannel": "default",
+          "icon": "./assets/images/notification-icon.png"
         }
       ]
     ],
