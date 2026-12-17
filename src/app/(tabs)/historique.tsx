@@ -19,6 +19,7 @@ export default function HistoryScreen() {
         <ActivityIndicator color={Colors.pink} style={styles.loader} />
       ) : error && past.length === 0 ? (
         <EmptyState
+          pose="offline"
           title="Pas de connexion"
           message="Kip n'arrive pas à charger ton historique. Vérifie ta connexion."
           actionLabel="Réessayer"

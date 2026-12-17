@@ -23,7 +23,12 @@ export type IconName =
   | 'walk'
   | 'bike'
   | 'car'
-  | 'transit';
+  | 'transit'
+  | 'lock'
+  | 'chat'
+  | 'vote'
+  | 'offline'
+  | 'camera';
 
 type Props = { name: IconName; size?: number; color?: string; strokeWidth?: number };
 
@@ -122,6 +127,31 @@ export function Icon({ name, size = 22, color = Colors.text, strokeWidth = 2.4 }
         <>
           <Path d="M6 4h12v12H6z" {...stroke} />
           <Path d="M6 11h12M9 20l-1.5 1M15 20l1.5 1M9 16l-1 4M15 16l1 4" {...stroke} />
+        </>
+      )}
+      {name === 'lock' && (
+        <>
+          <Path d="M6 11h12v9H6z" {...stroke} />
+          <Path d="M8.5 11V8a3.5 3.5 0 017 0v3" {...stroke} />
+        </>
+      )}
+      {name === 'chat' && <Path d="M5 5h14v10h-8l-4 4v-4H5z" {...stroke} />}
+      {name === 'vote' && (
+        <>
+          <Path d="M5 12l4 4 10-10" {...stroke} />
+          <Path d="M5 20h14" {...stroke} />
+        </>
+      )}
+      {name === 'offline' && (
+        <>
+          <Path d="M3 9a14 14 0 0118 0M6 12.5a9 9 0 0112 0M9 16a4 4 0 016 0" {...stroke} />
+          <Path d="M4 4l16 16" {...stroke} />
+        </>
+      )}
+      {name === 'camera' && (
+        <>
+          <Path d="M4 8h3l2-3h6l2 3h3v11H4z" {...stroke} />
+          <Circle cx="12" cy="13" r="3.5" {...stroke} />
         </>
       )}
     </Svg>

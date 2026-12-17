@@ -15,6 +15,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      meetup_pings: {
+        Row: { changed_at: string; meetup_id: string }
+        Insert: { changed_at?: string; meetup_id: string }
+        Update: { changed_at?: string; meetup_id?: string }
+        Relationships: []
+      }
       meetup_members: {
         Row: {
           computed_at: string | null
@@ -342,6 +348,17 @@ export type Database = {
         }[]
       }
       register_push_token: { Args: { p_token: string }; Returns: undefined }
+      my_contacts: {
+        Args: { p_exclude_meetup?: string }
+        Returns: {
+          avatar_url: string | null
+          first_name: string
+          last_at: string
+          last_title: string
+          user_id: string
+        }[]
+      }
+      invite_contact: { Args: { p_meetup_id: string; p_user_id: string }; Returns: undefined }
       join_meetup: { Args: { p_code: string }; Returns: string }
       preview_meetup: {
         Args: { p_code: string }

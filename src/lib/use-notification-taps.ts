@@ -14,6 +14,9 @@ export function useNotificationTaps() {
     if (handledResponses.has(identifier)) return;
     handledResponses.add(identifier);
     const meetupId = content.data?.meetup_id;
-    if (typeof meetupId === 'string') router.push({ pathname: '/rdv/[id]', params: { id: meetupId } });
+    if (typeof meetupId !== 'string') return;
+    // « C'est l'heure » : plein écran « File ! » (V2-E24). Sinon : la page du rendez-vous.
+    if (content.data?.kind === 'depart_now') router.push({ pathname: '/rdv/[id]/file', params: { id: meetupId } });
+    else router.push({ pathname: '/rdv/[id]', params: { id: meetupId } });
   }, [lastResponse]);
 }

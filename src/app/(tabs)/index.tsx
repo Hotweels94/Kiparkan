@@ -57,6 +57,7 @@ export default function HomeScreen() {
         <ActivityIndicator color={Colors.pink} style={styles.loader} />
       ) : error && upcoming.length === 0 ? (
         <EmptyState
+          pose="offline"
           title="Pas de connexion"
           message="Kip n'arrive pas à charger tes rendez-vous. Vérifie ta connexion."
           actionLabel="Réessayer"

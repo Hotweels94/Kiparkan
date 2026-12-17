@@ -6,6 +6,7 @@ export { Chip } from './Chip';
 export { EmptyState } from './EmptyState';
 export { Icon, type IconName } from './Icon';
 export { IconButton } from './IconButton';
+export { OptionCard } from './OptionCard';
 export { Screen } from './Screen';
 export { SelectField } from './SelectField';
 export { Text } from './Text';

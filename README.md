@@ -21,6 +21,9 @@ npx expo start
 Les clés publiques Supabase sont dans `.env` (clé publishable, faite pour être embarquée dans l'app).
 La clé secrète `service_role` ne doit jamais être mise dans ce dépôt.
 
+La carte Android a besoin d'une clé Google Maps (variable `GOOGLE_MAPS_ANDROID_API_KEY`, dans `.env.local` ou dans les variables EAS).
+Sur iPhone, la carte utilise Apple Plans, sans clé.
+
 Les notifications et la carte demandent une development build :
 
 ```bash
@@ -59,5 +62,6 @@ supabase/migrations/  schéma de la base (appliqué sur le projet Supabase)
 5. [x] Heure de départ : fonction compute-departure (Navitia, OpenRouteService), affichage sur la page du RDV et l'accueil
 6. [x] Notifications : réponses, RDV modifié ou annulé, « Pars dans 10 min », « File ! » (pg_cron + Expo Push), onglet Alertes
 7. [ ] Abonnement (RevenueCat)
-8. [~] Finitions : profil réglable, supprimer le compte, modifier et refaire un RDV, nouveaux calculs 2 h et 20 min avant (supabase/manual/recompute_cron.sql), icône et écran de démarrage avec Kip ; reste photo de profil et hors ligne
+8. [x] Finitions : profil réglable, supprimer le compte, modifier et refaire un RDV, nouveaux calculs 2 h et 20 min avant (supabase/manual/recompute_cron.sql), icône et écran de démarrage avec Kip, photo de profil (supabase/manual/avatars_bucket.sql), hors ligne
+8 bis. [x] Écarts avec la maquette : carte (aperçu du lieu, épingle), création en 3 étapes, écran « Tu pars à », écran « Inviter » avec les amis déjà sur l'app, autorisation des notifications, plein écran « File ! », lien expiré, position refusée, calcul impossible, onglets à cadenas, mise à jour en direct, 12 poses de Kip
 9. [ ] Bêta

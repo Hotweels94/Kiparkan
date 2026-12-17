@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
+import { PinPickerModal } from '@/components/map';
 import { Icon, IconButton, Text, TextField } from '@/components/ui';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { searchAddress, type AddressResult } from '@/lib/geocoding';
@@ -16,6 +17,8 @@ type Props = {
 };
 
 const MIN_CHARS = 3;
+/** L'épingle demande une vraie carte : pas sur le web. */
+const CAN_PIN = Platform.OS !== 'web';
 const DEBOUNCE_MS = 250;
 
 /** Recherche d'adresse plein écran : on tape, on choisit une suggestion. */
@@ -24,6 +27,7 @@ export function AddressSearchModal({ visible, title, onClose, onSelect, near }: 
   const [results, setResults] = useState<AddressResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pinning, setPinning] = useState(false);
 
   useEffect(() => {
     const text = query.trim();
@@ -109,6 +113,19 @@ export function AddressSearchModal({ visible, title, onClose, onSelect, near }: 
           ) : null}
           <FlatList
             data={tooShort ? [] : results}
+            ListFooterComponent={
+              CAN_PIN && !tooShort && !loading ? (
+                <Pressable
+                  onPress={() => setPinning(true)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.pinRow, pressed && styles.pressed]}>
+                  <Text variant="bodyStrong">Tu ne trouves pas ?</Text>
+                  <Text variant="caption" secondary>
+                    Pose une épingle directement sur la carte.
+                  </Text>
+                </Pressable>
+              ) : undefined
+            }
             keyExtractor={(item) => item.id}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.list}
@@ -130,6 +147,7 @@ export function AddressSearchModal({ visible, title, onClose, onSelect, near }: 
             )}
           />
         </SafeAreaView>
+        <PinPickerModal visible={pinning} near={near} onClose={() => setPinning(false)} onSelect={choose} />
       </SafeAreaProvider>
     </Modal>
   );
@@ -153,5 +171,15 @@ const styles = StyleSheet.create({
     borderColor: Colors.cardBorder,
   },
   pressed: { opacity: 0.8 },
+  pinRow: {
+    gap: 2,
+    padding: 14,
+    marginTop: Spacing.sm,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: Colors.cardBorder,
+    alignItems: 'center',
+  },
   rowTexts: { flex: 1, gap: 2 },
 });

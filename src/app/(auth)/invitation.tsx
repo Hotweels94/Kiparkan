@@ -25,7 +25,7 @@ export default function InvitationScreen() {
   return (
     <Screen>
       <View style={styles.top}>
-        <Kip pose="hello" size={140} />
+        <Kip pose="invite" size={140} />
         <Text variant="title" style={styles.center}>
           Tu as reçu une invitation ?
         </Text>

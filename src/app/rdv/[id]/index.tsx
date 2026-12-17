@@ -1,12 +1,13 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { Kip } from '@/components/kip/Kip';
+import { PlaceMap } from '@/components/map';
 import { DepartureTime } from '@/components/meetup/DepartureTime';
 import { Avatar, Badge, Button, Card, Chip, EmptyState, Icon, IconButton, Screen, Text } from '@/components/ui';
-import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { Colors, Fonts, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { formatDayLabel, formatTime } from '@/lib/format';
 import {
@@ -20,12 +21,13 @@ import {
   fetchMyDeparture,
   inviteMessage,
   isUpcoming,
+  subscribeToMeetup,
   type Departure,
   type Meetup,
   type MemberResponse,
   type MemberTrip,
 } from '@/lib/meetups';
-import { registerForPush } from '@/lib/notifications';
+import { getPushPermission } from '@/lib/notifications';
 import { transportIcon, transportLabel, type TransportMode } from '@/lib/transport';
 
 const RESPONSE_LABEL: Record<MemberResponse, string> = {
@@ -43,9 +45,16 @@ const RESPONSE_COLOR: Record<MemberResponse, string> = {
 function memberSubtitle(role: Meetup['members'][number]['role'], trip: MemberTrip | undefined) {
   const parts = [];
   if (role === 'organizer') parts.push('Organise');
-  if (trip?.unlocked && trip.departAt) parts.push(`part à ${formatTime(trip.departAt)}`);
+  if (trip?.unlocked && trip.tripMinutes != null) parts.push(`${trip.tripMinutes} min`);
   return parts.join(' · ');
 }
+
+type Tab = 'group' | 'chat' | 'vote';
+const TABS: { key: Tab; label: string; locked: boolean }[] = [
+  { key: 'group', label: 'Le groupe', locked: false },
+  { key: 'chat', label: 'Chat', locked: true },
+  { key: 'vote', label: 'Vote', locked: true },
+];
 
 function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -67,6 +76,7 @@ export default function MeetupScreen() {
   const [computing, setComputing] = useState(false);
   const [computeFailed, setComputeFailed] = useState(false);
   const autoComputed = useRef(false);
+  const [tab, setTab] = useState<Tab>('group');
 
   const compute = useCallback(async () => {
     setComputing(true);
@@ -104,6 +114,9 @@ export default function MeetupScreen() {
     }, [load]),
   );
 
+  // Réponses, heures calculées, modifications : la page se met à jour toute seule.
+  useEffect(() => subscribeToMeetup(id, () => load()), [id, load]);
+
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   if (loading) {
@@ -119,6 +132,7 @@ export default function MeetupScreen() {
       <Screen>
         <IconButton icon="back" onPress={back} accessibilityLabel="Retour" />
         <EmptyState
+          pose={failed ? 'offline' : 'lost'}
           title={failed ? 'Pas de connexion' : 'Rendez-vous introuvable'}
           message={
             failed
@@ -187,8 +201,9 @@ export default function MeetupScreen() {
     setResponding(true);
     try {
       await respondToMeetup(meetup.id, response);
-      registerForPush({ ask: true });
       await load();
+      // Première réponse : Kip explique pourquoi il veut envoyer des notifications (V2-E14).
+      if (response === 'going' && (await getPushPermission()) === 'undetermined') router.push('/autoriser-notifications');
     } catch (e) {
       console.warn(e);
       Alert.alert('Oups', "Ta réponse n'a pas pu être enregistrée. Réessaie.");
@@ -228,7 +243,7 @@ export default function MeetupScreen() {
 
       {nouveau === '1' && upcoming ? (
         <View style={styles.created}>
-          <Kip pose="hello" size={84} />
+          <Kip pose="organize" size={84} />
           <View style={styles.createdText}>
             <Text variant="heading">Rendez-vous créé !</Text>
             <Text secondary>Envoie le code à ta bande pour qu&apos;ils te rejoignent.</Text>
@@ -238,7 +253,7 @@ export default function MeetupScreen() {
 
       {rejoint === '1' && upcoming ? (
         <View style={styles.created}>
-          <Kip pose="happy" size={84} />
+          <Kip pose="hello" size={84} />
           <View style={styles.createdText}>
             <Text variant="heading">Tu es dans le groupe !</Text>
             <Text secondary>Dis à Kip d&apos;où tu pars pour avoir ton heure de départ.</Text>
@@ -262,6 +277,9 @@ export default function MeetupScreen() {
             </Text>
           </View>
         </View>
+        {meetup.latitude != null && meetup.longitude != null ? (
+          <PlaceMap latitude={meetup.latitude} longitude={meetup.longitude} height={130} />
+        ) : null}
       </Card>
 
       {!isOrganizer && upcoming ? (
@@ -312,57 +330,138 @@ export default function MeetupScreen() {
             failed={computeFailed}
             onRetry={compute}
             isOrganizer={isOrganizer}
+            organizerName={organizerName}
           />
+        </Card>
+      ) : null}
+
+      {!isOrganizer && upcoming && me?.response === 'going' && !trips.get(userId ?? '')?.unlocked ? (
+        <Card>
+          <View style={styles.created}>
+            <Kip pose="organize" size={72} />
+            <View style={styles.createdText}>
+              <Text variant="bodyStrong">Et si c&apos;était toi l&apos;orga ?</Text>
+              <Text variant="caption" secondary>
+                Crée ton rendez-vous et offre l&apos;heure de départ à toute ta bande.
+              </Text>
+            </View>
+          </View>
+          <Button label="Organiser mon rendez-vous" variant="secondary" onPress={() => router.push('/rdv/nouveau')} />
         </Card>
       ) : null}
 
       {upcoming ? (
         <Card>
-          <Text variant="overline">Inviter ta bande</Text>
-          <Pressable onPress={copyCode} accessibilityRole="button" accessibilityLabel={`Copier le code ${meetup.inviteCode}`}>
-            <Text style={styles.code}>{meetup.inviteCode}</Text>
-          </Pressable>
-          <Text variant="caption" secondary style={styles.centerText}>
+          <View style={styles.rowBetween}>
+            <Text variant="overline">Inviter ta bande</Text>
+            <Pressable onPress={copyCode} accessibilityRole="button" accessibilityLabel={`Copier le code ${meetup.inviteCode}`}>
+              <Text style={styles.code}>{meetup.inviteCode}</Text>
+            </Pressable>
+          </View>
+          <Text variant="caption" secondary>
             {copied ? 'Code copié !' : 'Tes potes entrent ce code dans Kiparkan pour rejoindre le groupe.'}
           </Text>
-          <Button label="Partager l'invitation" onPress={share} />
-          <Button label={copied ? 'Copié !' : 'Copier le code'} variant="secondary" onPress={copyCode} />
+          {isOrganizer ? (
+            <Button
+              label="Inviter des amis"
+              onPress={() => router.push({ pathname: '/rdv/[id]/inviter', params: { id: meetup.id } })}
+            />
+          ) : (
+            <Button label="Partager l'invitation" onPress={share} />
+          )}
         </Card>
       ) : null}
 
-      <View style={styles.rowBetween}>
-        <Text variant="overline">Qui vient</Text>
-        <Text variant="caption" secondary>
-          {going} {going > 1 ? 'viennent' : 'vient'}
-          {pending > 0 ? ` · ${pending} en attente` : ''}
-        </Text>
+      <View style={styles.tabs}>
+        {TABS.map((t) => (
+          <Pressable
+            key={t.key}
+            onPress={() => setTab(t.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === t.key }}
+            style={[styles.tab, tab === t.key && styles.tabOn]}>
+            {t.locked ? <Icon name="lock" size={14} color={tab === t.key ? Colors.text : Colors.textSecondary} /> : null}
+            <Text variant="caption" color={tab === t.key ? Colors.text : Colors.textSecondary}>
+              {t.label}
+            </Text>
+          </Pressable>
+        ))}
       </View>
-      <Card>
-        {meetup.members.map((member) => (
-          <View key={member.userId} style={styles.member}>
-            <Avatar id={member.userId} name={member.firstName} uri={member.avatarUrl} size={40} />
-            <View style={styles.placeTexts}>
-              <Text variant="bodyStrong">
-                {member.firstName}
-                {member.userId === userId ? ' (toi)' : ''}
-              </Text>
-              {memberSubtitle(member.role, trips.get(member.userId)) ? (
-                <Text variant="caption" secondary>
-                  {memberSubtitle(member.role, trips.get(member.userId))}
-                </Text>
-              ) : null}
-            </View>
-            <Text variant="caption" color={RESPONSE_COLOR[member.response]}>
-              {RESPONSE_LABEL[member.response]}
+
+      {tab === 'group' ? (
+        <>
+          <View style={styles.rowBetween}>
+            <Text variant="overline">Qui vient</Text>
+            <Text variant="caption" secondary>
+              {going} {going > 1 ? 'viennent' : 'vient'}
+              {pending > 0 ? ` · ${pending} en attente` : ''}
             </Text>
           </View>
-        ))}
-        {meetup.members.length === 1 && upcoming ? (
-          <Text variant="caption" secondary>
-            Personne d&apos;autre pour l&apos;instant. Partage le code pour inviter tes potes.
-          </Text>
-        ) : null}
-      </Card>
+          <Card>
+            {meetup.members.map((member) => {
+              const trip = trips.get(member.userId);
+              const subtitle = memberSubtitle(member.role, trip);
+              return (
+                <View key={member.userId} style={styles.member}>
+                  <Avatar id={member.userId} name={member.firstName} uri={member.avatarUrl} size={40} />
+                  <View style={styles.placeTexts}>
+                    <Text variant="bodyStrong">
+                      {member.firstName}
+                      {member.userId === userId ? ' (toi)' : ''}
+                    </Text>
+                    <Text variant="caption" color={RESPONSE_COLOR[member.response]}>
+                      {RESPONSE_LABEL[member.response]}
+                      {subtitle ? <Text variant="caption" secondary>{` · ${subtitle}`}</Text> : null}
+                    </Text>
+                  </View>
+                  {member.response === 'going' && upcoming ? (
+                    trip?.unlocked && trip.departAt ? (
+                      <Text variant="bodyStrong">{formatTime(trip.departAt)}</Text>
+                    ) : !trip?.unlocked ? (
+                      <View style={styles.maskedTime}>
+                        <Icon name="lock" size={12} color={Colors.textSecondary} />
+                        <Text variant="caption" secondary>
+                          masquée
+                        </Text>
+                      </View>
+                    ) : null
+                  ) : null}
+                </View>
+              );
+            })}
+            {meetup.members.length === 1 && upcoming ? (
+              <Text variant="caption" secondary>
+                Personne d&apos;autre pour l&apos;instant. Invite tes potes avec le code.
+              </Text>
+            ) : null}
+          </Card>
+          {upcoming && !trips.get(userId ?? '')?.unlocked && going > 0 ? (
+            <View style={styles.banner}>
+              <Icon name="lock" size={18} color={Colors.orange} />
+              <View style={styles.placeTexts}>
+                <Text variant="bodyStrong">Offre l&apos;heure de départ au groupe</Text>
+                <Text variant="caption" secondary>
+                  Itinéraire, rappels, chat et vote avec Kiparkan+, bientôt dans l&apos;app.
+                </Text>
+              </View>
+            </View>
+          ) : null}
+        </>
+      ) : (
+        <Card>
+          <View style={styles.created}>
+            <Kip pose="premium" size={84} />
+            <View style={styles.createdText}>
+              <Text variant="bodyStrong">{tab === 'chat' ? 'Discutez dans l’app' : 'Votez pour le lieu ou l’heure'}</Text>
+              <Text variant="caption" secondary>
+                {tab === 'chat'
+                  ? 'Le chat du groupe arrive avec Kiparkan+. Fini les messages perdus dans 4 conversations.'
+                  : 'Les votes arrivent avec Kiparkan+ : chacun propose, le groupe choisit.'}
+              </Text>
+            </View>
+          </View>
+        </Card>
+      )}
 
       {isOrganizer && upcoming ? (
         <>
@@ -395,17 +494,39 @@ const styles = StyleSheet.create({
   place: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   placeTexts: { flex: 1, gap: 2 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  code: {
-    fontFamily: Fonts.black,
-    fontSize: 40,
-    letterSpacing: 8,
-    textAlign: 'center',
-    color: Colors.text,
-    paddingVertical: Spacing.sm,
-  },
-  centerText: { textAlign: 'center' },
+  code: { fontFamily: Fonts.black, fontSize: 22, letterSpacing: 4, color: Colors.text },
   divider: { height: 1, backgroundColor: Colors.cardBorder, marginVertical: 4 },
   rsvp: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.sm },
+  tabs: { flexDirection: 'row', gap: 6, padding: 4, borderRadius: Radius.pill, backgroundColor: Colors.card },
+  tab: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 4,
+    height: 36,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabOn: { backgroundColor: Colors.pink },
+  maskedTime: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    height: 26,
+    borderRadius: Radius.pill,
+    backgroundColor: Colors.chip,
+  },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    backgroundColor: 'rgba(245,138,60,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245,138,60,0.35)',
+  },
   member: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 4 },
   bottom: { height: Spacing.xxl },
 });

@@ -360,3 +360,46 @@ export function meetupPlace(meetup: Meetup): AddressResult | null {
     longitude: meetup.longitude,
   };
 }
+
+export type Contact = {
+  userId: string;
+  firstName: string;
+  avatarUrl: string | null;
+  /** Dernier rendez-vous partagé, ex. « Pizza du 3 déc. ». */
+  lastTitle: string;
+  lastAt: Date;
+};
+
+/** Amis déjà rencontrés dans un rendez-vous (« Déjà sur Kiparkan », V2-E13). */
+export async function fetchContacts(excludeMeetupId?: string): Promise<Contact[]> {
+  const { data, error } = await supabase.rpc('my_contacts', excludeMeetupId ? { p_exclude_meetup: excludeMeetupId } : {});
+  if (error) throw error;
+  return (data ?? []).map((c) => ({
+    userId: c.user_id,
+    firstName: c.first_name,
+    avatarUrl: c.avatar_url,
+    lastTitle: c.last_title,
+    lastAt: new Date(c.last_at),
+  }));
+}
+
+/** L'organisateur ajoute un ami au rendez-vous : il reçoit une notification « X t'invite ». */
+export async function inviteContact(meetupId: string, userId: string) {
+  const { error } = await supabase.rpc('invite_contact', { p_meetup_id: meetupId, p_user_id: userId });
+  if (error) throw error;
+}
+
+/**
+ * Prévient quand le groupe change (réponse, départ calculé, RDV modifié) pour recharger la page.
+ * Le signal ne contient aucune donnée : la page relit tout par les fonctions habituelles.
+ */
+export function subscribeToMeetup(meetupId: string, onChange: () => void) {
+  const channel = supabase
+    .channel(`meetup:${meetupId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'meetup_pings', filter: `meetup_id=eq.${meetupId}` }, onChange)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'meetups', filter: `id=eq.${meetupId}` }, onChange)
+    .subscribe();
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}

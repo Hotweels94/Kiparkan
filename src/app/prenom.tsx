@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
+import { AvatarPicker } from '@/components/AvatarPicker';
 import { Kip } from '@/components/kip/Kip';
 import { Button, Screen, Text, TextField } from '@/components/ui';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 
-/** Prénom (V2-E06) : obligatoire, c'est ce que voient les amis. La photo viendra au lot 8. */
+/** Prénom et photo (V2-E06) : prénom obligatoire, c'est ce que voient les amis ; photo facultative. */
 export default function FirstNameScreen() {
   const { session, refreshProfile, signOut } = useAuth();
   const [name, setName] = useState('');
@@ -35,13 +36,14 @@ export default function FirstNameScreen() {
   return (
     <Screen>
       <View style={styles.top}>
-        <Kip pose="hello" size={140} />
+        <Kip pose="hello" size={110} />
         <Text variant="title" style={styles.center}>
           Comment tes amis t&apos;appellent ?
         </Text>
         <Text secondary style={styles.center}>
           Ton prénom s&apos;affiche dans les rendez-vous et les invitations.
         </Text>
+        <AvatarPicker size={72} showLabel />
       </View>
       <TextField
         placeholder="Ton prénom"

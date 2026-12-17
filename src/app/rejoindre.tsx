@@ -3,11 +3,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
 import { Kip } from '@/components/kip/Kip';
-import { Badge, Button, Card, Icon, IconButton, Screen, Text, TextField } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Icon, IconButton, Screen, Text, TextField } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { formatDayLabel, formatTime } from '@/lib/format';
 import { fetchMeetup, joinMeetup, previewInvite, type InvitePreview, type JoinError } from '@/lib/meetups';
-import { registerForPush } from '@/lib/notifications';
+import { getPushPermission } from '@/lib/notifications';
 import { parseInviteCode } from '@/lib/pending-invite';
 
 const JOIN_ERRORS: Record<JoinError | 'expired', string> = {
@@ -93,8 +93,14 @@ export default function JoinScreen() {
     setError(null);
     const result = await joinMeetup(code);
     if ('id' in result) {
-      registerForPush({ ask: true });
       router.replace({ pathname: '/rdv/[id]', params: { id: result.id, rejoint: '1' } });
+      // Première réponse : Kip explique pourquoi il veut envoyer des notifications (V2-E14).
+      if ((await getPushPermission()) === 'undetermined') router.push('/autoriser-notifications');
+      return;
+    }
+    if (result.error === 'invite_expired') {
+      setExpired(true);
+      setJoining(false);
       return;
     }
     setError(JOIN_ERRORS[result.error]);
@@ -112,6 +118,21 @@ export default function JoinScreen() {
 
       {loading ? (
         <ActivityIndicator color={Colors.pink} style={styles.loader} />
+      ) : preview && expired ? (
+        // Lien expiré (V2-E29) : RDV annulé ou passé.
+        <EmptyState
+          pose="late"
+          title="Oups, ce lien a expiré."
+          message={`« ${preview.title} » a été annulé ou il est déjà passé. Demande un nouveau lien à ${preview.organizerFirstName}.`}
+          actionLabel="Retour à l'accueil"
+          onAction={() => router.replace('/')}
+          secondaryLabel="J'ai un autre code"
+          onSecondary={() => {
+            setPreview(null);
+            setExpired(false);
+            setInput('');
+          }}
+        />
       ) : preview ? (
         <>
           <View style={styles.hello}>
@@ -140,18 +161,18 @@ export default function JoinScreen() {
               {preview.goingCount} {preview.goingCount > 1 ? 'personnes viennent' : 'personne vient'} déjà
             </Text>
           </Card>
-          {error || expired ? (
+          {error ? (
             <Text variant="caption" color={Colors.danger}>
-              {error ?? JOIN_ERRORS.expired}
+              {error}
             </Text>
           ) : null}
-          <Button label="Je viens !" onPress={join} loading={joining} disabled={expired} />
+          <Button label="Je viens !" onPress={join} loading={joining} />
           <Button label="Pas cette fois" variant="ghost" onPress={close} />
         </>
       ) : (
         <>
           <View style={styles.hello}>
-            <Kip pose="hello" size={120} />
+            <Kip pose="invite" size={120} />
             <Text secondary style={styles.center}>
               Colle le lien que ton ami t&apos;a envoyé, ou tape le code du rendez-vous.
             </Text>

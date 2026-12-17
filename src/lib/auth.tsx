@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
@@ -59,7 +60,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       refreshProfile: () => loadProfile(session?.user.id),
       signOut: async () => {
-        if (session) await unregisterPush(session.user.id);
+        if (session) {
+          await unregisterPush(session.user.id);
+          // Les rendez-vous gardés pour le hors ligne ne restent pas sur le téléphone.
+          await AsyncStorage.removeItem(`kiparkan:meetups:${session.user.id}`).catch(() => undefined);
+        }
         await supabase.auth.signOut();
       },
     }),

@@ -94,6 +94,7 @@ export default function AlertsScreen() {
         <ActivityIndicator color={Colors.pink} style={styles.loader} />
       ) : error && !items ? (
         <EmptyState
+          pose="offline"
           title="Pas de connexion"
           message="Kip n'arrive pas à charger tes alertes. Vérifie ta connexion."
           actionLabel="Réessayer"

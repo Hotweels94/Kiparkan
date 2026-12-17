@@ -16,12 +16,12 @@ const slides: { title: string; text: string; pose: KipPose }[] = [
   {
     title: 'Chacun sait quand partir',
     text: 'Chaque ami reçoit son itinéraire et son heure de départ, puis un rappel au bon moment.',
-    pose: 'happy',
+    pose: 'departure',
   },
   {
     title: 'Vois qui arrive',
     text: 'Tu sais qui vient et où en est le groupe, sans relancer tout le monde par SMS.',
-    pose: 'happy',
+    pose: 'onTheWay',
   },
 ];
 

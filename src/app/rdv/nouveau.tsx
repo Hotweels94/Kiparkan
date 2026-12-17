@@ -6,6 +6,7 @@ import { AddressSearchModal } from '@/components/forms/AddressSearchModal';
 import { DateTimeField } from '@/components/forms/DateTimeField';
 import { DepartureEditor } from '@/components/forms/DepartureEditor';
 import { Kip } from '@/components/kip/Kip';
+import { PlaceMap } from '@/components/map';
 import { Button, Icon, IconButton, Screen, SelectField, Text, TextField } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
@@ -21,7 +22,6 @@ import {
   updateMeetup,
   type Departure,
 } from '@/lib/meetups';
-import { registerForPush } from '@/lib/notifications';
 import type { TransportMode } from '@/lib/transport';
 
 /** Par défaut : ce soir 20 h, ou demain 20 h s'il est déjà tard. */
@@ -48,13 +48,15 @@ function validateArrival(arriveAt: Date) {
 }
 
 /**
- * Création de RDV (V2-E07 à E10) : quoi, où, quand, et mon départ.
- * `?modifier=<id>` : l'organisateur modifie un RDV. `?refaire=<id>` : nouveau RDV au même endroit (P6).
+ * Création de RDV en 3 étapes (V2-E07, E09, E10) : où et quand, d'où je pars, comment j'y vais.
+ * `?modifier=<id>` : l'organisateur modifie un RDV (étape 1 seulement).
+ * `?refaire=<id>` : nouveau RDV au même endroit (P6).
  */
 export default function NewMeetupScreen() {
   const { modifier, refaire } = useLocalSearchParams<{ modifier?: string; refaire?: string }>();
   const editing = !!modifier;
   const { profile } = useAuth();
+  const [step, setStep] = useState<1 | 2 | 3>(1);
   const [title, setTitle] = useState('');
   const [place, setPlace] = useState<AddressResult | null>(null);
   const [placeName, setPlaceName] = useState('');
@@ -89,27 +91,39 @@ export default function NewMeetupScreen() {
 
   const placeError = submitted && !place ? 'Choisis où vous vous retrouvez.' : null;
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  const back = () => (step === 1 ? close() : setStep((step - 1) as 1 | 2));
 
-  const submit = async () => {
+  /** Étape 1 validée : lieu choisi et heure possible. */
+  const checkFirstStep = () => {
     setSubmitted(true);
-    setError(null);
     const arrivalError = validateArrival(arriveAt);
     setTimeError(arrivalError);
-    if (!place || arrivalError) return;
+    return !!place && !arrivalError;
+  };
+
+  const saveChanges = async () => {
+    if (!modifier || !place || !checkFirstStep()) return;
     setSaving(true);
-    if (modifier) {
-      try {
-        await updateMeetup(modifier, { title, placeName, place, arriveAt });
-        // Nouveau lieu ou nouvelle heure : on relance le calcul pour tout le groupe.
-        computeDeparture(modifier, 'all');
-        close();
-      } catch (e) {
-        console.warn(e);
-        setError("Le rendez-vous n'a pas pu être modifié. Vérifie ta connexion et réessaie.");
-        setSaving(false);
-      }
+    setError(null);
+    try {
+      await updateMeetup(modifier, { title, placeName, place, arriveAt });
+      // Nouveau lieu ou nouvelle heure : on relance le calcul pour tout le groupe.
+      computeDeparture(modifier, 'all');
+      close();
+    } catch (e) {
+      console.warn(e);
+      setError("Le rendez-vous n'a pas pu être modifié. Vérifie ta connexion et réessaie.");
+      setSaving(false);
+    }
+  };
+
+  const create = async () => {
+    if (!place || !checkFirstStep()) {
+      setStep(1);
       return;
     }
+    setSaving(true);
+    setError(null);
     try {
       const id = await createMeetup({ title, placeName, place, arriveAt });
       try {
@@ -118,9 +132,8 @@ export default function NewMeetupScreen() {
         // Le rendez-vous existe : le départ pourra être repris depuis sa page.
         console.warn(e);
       }
-      // Première création : Kip demande l'autorisation des notifications (rappels de départ, réponses).
-      registerForPush({ ask: true });
-      router.replace({ pathname: '/rdv/[id]', params: { id, nouveau: '1' } });
+      // Écran « Tu pars à » (V2-E12) : il lance le calcul et enchaîne sur l'invitation.
+      router.replace({ pathname: '/rdv/[id]/pret', params: { id } });
     } catch (e) {
       console.warn(e);
       setError("Le rendez-vous n'a pas pu être créé. Vérifie ta connexion et réessaie.");
@@ -128,80 +141,119 @@ export default function NewMeetupScreen() {
     }
   };
 
+  const next = () => {
+    if (step === 1) {
+      if (checkFirstStep()) setStep(2);
+      return;
+    }
+    if (step === 2) {
+      setStep(3);
+      return;
+    }
+    create();
+  };
+
+  const STEP_TITLES = { 1: "C'est où et quand ?", 2: "D'où tu pars ?", 3: 'Comment tu y vas ?' } as const;
+
   return (
     <Screen>
       <View style={styles.header}>
-        <Text variant="title" style={styles.headerTitle}>
-          {editing ? 'Modifier le rendez-vous' : 'Nouveau rendez-vous'}
-        </Text>
-        <IconButton icon="close" onPress={close} accessibilityLabel="Fermer" />
-      </View>
-
-      <View style={styles.intro}>
-        <Kip pose="happy" size={64} />
-        <Text secondary style={styles.introText}>
-          {editing
-            ? 'Le groupe sera prévenu du changement et Kip recalculera les heures de départ.'
-            : 'Dis à Kip où et quand vous vous retrouvez. Chacun recevra son heure de départ.'}
+        <IconButton icon={step === 1 ? 'close' : 'back'} onPress={back} accessibilityLabel={step === 1 ? 'Fermer' : 'Retour'} />
+        <Text variant="caption" secondary style={styles.headerTitle}>
+          {editing ? 'Modifier le rendez-vous' : `Nouveau rendez-vous ${step}/3`}
         </Text>
       </View>
-
-      <TextField
-        label="Nom du rendez-vous"
-        value={title}
-        onChangeText={setTitle}
-        placeholder="Anniv de Karim, foot du jeudi…"
-        maxLength={TITLE_MAX}
-        returnKeyType="next"
-      />
-
-      <SelectField
-        label="Où ?"
-        value={place?.name}
-        detail={place?.city}
-        placeholder="Chercher une adresse"
-        icon={<Icon name="pin" size={18} color={Colors.orange} />}
-        onPress={() => setSearching(true)}
-        error={placeError}
-      />
-      <TextField
-        label="Nom du lieu (facultatif)"
-        value={placeName}
-        onChangeText={setPlaceName}
-        placeholder="Chez Karim, Le Perchoir…"
-        maxLength={80}
-      />
-
-      <DateTimeField
-        value={arriveAt}
-        onChange={(date) => {
-          setArriveAt(date);
-          setTimeError(null);
-        }}
-        minimumDate={limits.min}
-        maximumDate={limits.max}
-        error={timeError}
-      />
 
       {!editing ? (
-        <View style={styles.section}>
-          <Text variant="overline">Mon départ</Text>
-          <DepartureEditor
-            departure={departure}
-            onDepartureChange={setDeparture}
-            transport={transport}
-            onTransportChange={setTransport}
-            near={place}
-          />
+        <View style={styles.progress}>
+          {[1, 2, 3].map((i) => (
+            <View key={i} style={[styles.progressBar, i <= step && styles.progressOn]} />
+          ))}
         </View>
       ) : null}
+
+      <View style={styles.intro}>
+        <Kip pose={step === 1 ? 'organize' : 'departure'} size={64} />
+        <View style={styles.introText}>
+          <Text variant="title">{editing ? 'On change quoi ?' : STEP_TITLES[step]}</Text>
+          {editing ? (
+            <Text secondary>Le groupe sera prévenu et Kip recalculera les heures de départ.</Text>
+          ) : step === 2 ? (
+            <Text secondary>Pour calculer ton trajet, Kip utilise ta position seulement quand l&apos;app est ouverte.</Text>
+          ) : step === 3 ? (
+            <Text secondary>On s&apos;en souviendra pour la prochaine fois.</Text>
+          ) : null}
+        </View>
+      </View>
+
+      {step === 1 ? (
+        <>
+          <TextField
+            label="Nom (facultatif)"
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Anniv de Karim, foot du jeudi…"
+            maxLength={TITLE_MAX}
+            returnKeyType="next"
+          />
+
+          <SelectField
+            label="Lieu"
+            value={place?.name}
+            detail={place?.city}
+            placeholder="Chercher une adresse"
+            icon={<Icon name="pin" size={18} color={Colors.orange} />}
+            onPress={() => setSearching(true)}
+            error={placeError}
+          />
+          {place ? <PlaceMap latitude={place.latitude} longitude={place.longitude} height={140} /> : null}
+          {place ? (
+            <TextField
+              label="Nom du lieu (facultatif)"
+              value={placeName}
+              onChangeText={setPlaceName}
+              placeholder="Chez Karim, Le Perchoir…"
+              maxLength={80}
+            />
+          ) : null}
+
+          <DateTimeField
+            value={arriveAt}
+            onChange={(date) => {
+              setArriveAt(date);
+              setTimeError(null);
+            }}
+            minimumDate={limits.min}
+            maximumDate={limits.max}
+            error={timeError}
+          />
+        </>
+      ) : (
+        <DepartureEditor
+          departure={departure}
+          onDepartureChange={setDeparture}
+          transport={transport}
+          onTransportChange={setTransport}
+          near={place}
+          layout="cards"
+          part={step === 2 ? 'origin' : 'transport'}
+        />
+      )}
 
       {error ? (
         <Text variant="caption" color={Colors.danger}>
           {error}
         </Text>
       ) : null}
-      <Button label={editing ? 'Enregistrer' : 'Créer le rendez-vous'} onPress={submit} loading={saving} />
+      {editing ? (
+        <Button label="Enregistrer" onPress={saveChanges} loading={saving} />
+      ) : (
+        <Button
+          label={step === 1 ? 'Continuer' : step === 2 ? (departure ? 'Continuer' : 'Je choisirai plus tard') : 'Calculer mon heure de départ'}
+          onPress={next}
+          loading={saving}
+        />
+      )}
       <View style={styles.bottom} />
 
       <AddressSearchModal
@@ -218,8 +270,10 @@ export default function NewMeetupScreen() {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   headerTitle: { flex: 1 },
+  progress: { flexDirection: 'row', gap: 6 },
+  progressBar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: Colors.chip },
+  progressOn: { backgroundColor: Colors.pink },
   intro: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  introText: { flex: 1 },
-  section: { gap: Spacing.md, marginTop: Spacing.sm },
+  introText: { flex: 1, gap: 4 },
   bottom: { height: Spacing.xxl },
 });

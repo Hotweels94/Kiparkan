@@ -2,8 +2,9 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 
+import { AvatarPicker } from '@/components/AvatarPicker';
 import { AddressSearchModal } from '@/components/forms/AddressSearchModal';
-import { Avatar, Button, Card, Chip, Icon, Screen, Text, TextField } from '@/components/ui';
+import { Button, Card, Chip, Icon, Screen, Text, TextField } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import type { AddressResult } from '@/lib/geocoding';
@@ -13,6 +14,12 @@ import { deleteMyAccount, updateMyProfile } from '@/lib/profile';
 import { TRANSPORT_MODES } from '@/lib/transport';
 
 const MARGINS = [0, 5, 10, 15];
+
+/** « Membre depuis décembre 2026 » */
+function memberSince(createdAt: string | undefined) {
+  if (!createdAt) return '';
+  return `Membre depuis ${new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' }).format(new Date(createdAt))}`;
+}
 const REMINDERS = [0, 5, 10, 15, 30];
 
 /** Profil (V2-E28) : prénom, lieux, réglages des trajets et des rappels, compte. */
@@ -131,9 +138,12 @@ export default function ProfileScreen() {
       <Text variant="title">Profil</Text>
 
       <View style={styles.identity}>
-        <Avatar id={profile?.id} name={profile?.first_name} uri={profile?.avatar_url} size={64} />
+        <AvatarPicker size={64} />
         <View style={styles.rowTexts}>
           <Text variant="heading">{profile?.first_name}</Text>
+          <Text variant="caption" secondary>
+            {memberSince(profile?.created_at)}
+          </Text>
           <Text variant="caption" secondary>
             {session?.user.email}
           </Text>
