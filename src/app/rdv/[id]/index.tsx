@@ -4,13 +4,15 @@ import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { Kip } from '@/components/kip/Kip';
-import { Avatar, Badge, Button, Card, EmptyState, Icon, IconButton, Screen, Text } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Chip, EmptyState, Icon, IconButton, Screen, Text } from '@/components/ui';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { formatDayLabel, formatTime } from '@/lib/format';
 import {
   cancelMeetup,
   countResponses,
+  leaveMeetup,
+  respondToMeetup,
   fetchMeetup,
   fetchMyDeparture,
   inviteMessage,
@@ -39,7 +41,7 @@ function capitalize(text: string) {
 
 /** Page d'un rendez-vous (V2-E12 et suivants) : infos, mon départ, code à partager, participants. */
 export default function MeetupScreen() {
-  const { id, nouveau } = useLocalSearchParams<{ id: string; nouveau?: string }>();
+  const { id, nouveau, rejoint } = useLocalSearchParams<{ id: string; nouveau?: string; rejoint?: string }>();
   const { session, profile } = useAuth();
   const userId = session?.user.id;
   const [meetup, setMeetup] = useState<Meetup | null>(null);
@@ -48,6 +50,7 @@ export default function MeetupScreen() {
   const [failed, setFailed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [responding, setResponding] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -145,6 +148,44 @@ export default function MeetupScreen() {
     ]);
   };
 
+  const me = meetup.members.find((m) => m.userId === userId);
+
+  const respond = async (response: 'going' | 'not_going') => {
+    if (me?.response === response) return;
+    setResponding(true);
+    try {
+      await respondToMeetup(meetup.id, response);
+      await load();
+    } catch (e) {
+      console.warn(e);
+      Alert.alert('Oups', "Ta réponse n'a pas pu être enregistrée. Réessaie.");
+    } finally {
+      setResponding(false);
+    }
+  };
+
+  const doLeave = async () => {
+    try {
+      await leaveMeetup(meetup.id);
+      router.replace('/');
+    } catch (e) {
+      console.warn(e);
+      Alert.alert('Oups', "Impossible de quitter le groupe pour l'instant. Réessaie.");
+    }
+  };
+
+  const confirmLeave = () => {
+    const message = "Tu ne verras plus ce rendez-vous. Tu pourras revenir avec le code.";
+    if (Platform.OS === 'web') {
+      if (globalThis.confirm?.(`Quitter le groupe ? ${message}`)) doLeave();
+      return;
+    }
+    Alert.alert('Quitter le groupe ?', message, [
+      { text: 'Rester', style: 'cancel' },
+      { text: 'Quitter', style: 'destructive', onPress: doLeave },
+    ]);
+  };
+
   return (
     <Screen>
       <View style={styles.header}>
@@ -158,6 +199,16 @@ export default function MeetupScreen() {
           <View style={styles.createdText}>
             <Text variant="heading">Rendez-vous créé !</Text>
             <Text secondary>Envoie le code à ta bande pour qu&apos;ils te rejoignent.</Text>
+          </View>
+        </View>
+      ) : null}
+
+      {rejoint === '1' && upcoming ? (
+        <View style={styles.created}>
+          <Kip pose="happy" size={84} />
+          <View style={styles.createdText}>
+            <Text variant="heading">Tu es dans le groupe !</Text>
+            <Text secondary>Dis à Kip d&apos;où tu pars pour avoir ton heure de départ.</Text>
           </View>
         </View>
       ) : null}
@@ -180,7 +231,28 @@ export default function MeetupScreen() {
         </View>
       </Card>
 
-      {upcoming ? (
+      {!isOrganizer && upcoming ? (
+        <Card>
+          <Text variant="overline">Tu viens ?</Text>
+          <View style={styles.rsvp}>
+            <Chip
+              label="Je viens"
+              selected={me?.response === 'going'}
+              onPress={() => respond('going')}
+              icon={<Icon name="check" size={16} />}
+            />
+            <Chip
+              label="Je ne viens pas"
+              selected={me?.response === 'not_going'}
+              onPress={() => respond('not_going')}
+              icon={<Icon name="close" size={16} />}
+            />
+            {responding ? <ActivityIndicator color={Colors.pink} /> : null}
+          </View>
+        </Card>
+      ) : null}
+
+      {upcoming && me?.response !== 'not_going' ? (
         <Card onPress={() => router.push({ pathname: '/rdv/[id]/depart', params: { id: meetup.id } })}>
           <View style={styles.rowBetween}>
             <Text variant="overline">Mon départ</Text>
@@ -256,6 +328,7 @@ export default function MeetupScreen() {
       {isOrganizer && upcoming ? (
         <Button label="Annuler le rendez-vous" variant="ghost" onPress={confirmCancel} loading={cancelling} />
       ) : null}
+      {!isOrganizer && me ? <Button label="Quitter le groupe" variant="ghost" onPress={confirmLeave} /> : null}
       <View style={styles.bottom} />
     </Screen>
   );
@@ -278,6 +351,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
   },
   centerText: { textAlign: 'center' },
+  rsvp: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.sm },
   member: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 4 },
   bottom: { height: Spacing.xxl },
 });

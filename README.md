@@ -55,7 +55,7 @@ supabase/migrations/  schéma de la base (appliqué sur le projet Supabase)
 1. [x] Socle : thème, composants, Kip, navigation
 2. [x] Comptes : connexion e-mail par code, prénom, onboarding
 3. [x] Créer un rendez-vous : lieu (géocodage IGN), date et heure, mon départ, page du RDV, accueil et historique
-4. [ ] Inviter et répondre
+4. [x] Inviter et répondre : code, lien kiparkan://r/CODE, je viens / je ne viens pas, quitter (page web et lien https quand on aura le domaine)
 5. [ ] Heure de départ (Navitia, OpenRouteService)
 6. [ ] Notifications
 7. [ ] Abonnement (RevenueCat)

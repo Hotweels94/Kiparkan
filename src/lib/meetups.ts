@@ -186,3 +186,70 @@ export async function cancelMeetup(id: string) {
 export function inviteMessage(meetup: Meetup, organizerName: string, when: string) {
   return `${organizerName} t'invite à « ${meetup.title} » ${when}. Rejoins le groupe sur Kiparkan avec le code ${meetup.inviteCode}.`;
 }
+
+export type InvitePreview = {
+  id: string;
+  title: string;
+  placeName: string | null;
+  address: string;
+  arriveAt: Date;
+  status: Enums<'meetup_status'>;
+  organizerFirstName: string;
+  goingCount: number;
+};
+
+/** Aperçu d'un rendez-vous à partir de son code, avant de le rejoindre. */
+export async function previewInvite(code: string): Promise<InvitePreview | null> {
+  const { data, error } = await supabase.rpc('preview_meetup', { p_code: code });
+  if (error) throw error;
+  const row = data?.[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title?.trim() || row.place_name || 'Rendez-vous',
+    placeName: row.place_name,
+    address: row.address,
+    arriveAt: new Date(row.arrive_at),
+    status: row.status,
+    organizerFirstName: row.organizer_first_name ?? 'Un ami',
+    goingCount: Number(row.going_count ?? 0),
+  };
+}
+
+export type JoinError = 'invite_not_found' | 'invite_expired' | 'meetup_full' | 'unknown';
+
+/** Rejoint le groupe et répond « je viens ». Renvoie l'identifiant du rendez-vous. */
+export async function joinMeetup(code: string): Promise<{ id: string } | { error: JoinError }> {
+  const { data, error } = await supabase.rpc('join_meetup', { p_code: code });
+  if (error) {
+    const known = (['invite_not_found', 'invite_expired', 'meetup_full'] as const).find((k) =>
+      error.message.includes(k),
+    );
+    return { error: known ?? 'unknown' };
+  }
+  await respondToMeetup(data, 'going').catch((e) => console.warn(e));
+  return { id: data };
+}
+
+export async function respondToMeetup(meetupId: string, response: Exclude<MemberResponse, 'pending'>) {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) throw new Error('Non connecté');
+  const { error } = await supabase
+    .from('meetup_members')
+    .update({ response, responded_at: new Date().toISOString() })
+    .eq('meetup_id', meetupId)
+    .eq('user_id', auth.user.id);
+  if (error) throw error;
+}
+
+/** Un invité quitte le groupe (l'organisateur, lui, annule le rendez-vous). */
+export async function leaveMeetup(meetupId: string) {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) throw new Error('Non connecté');
+  const { error } = await supabase
+    .from('meetup_members')
+    .delete()
+    .eq('meetup_id', meetupId)
+    .eq('user_id', auth.user.id);
+  if (error) throw error;
+}

@@ -3,7 +3,7 @@ import { ActivityIndicator, RefreshControl, StyleSheet, View } from 'react-nativ
 
 import { MeetupRow } from '@/components/meetup/MeetupRow';
 import { NextMeetupCard } from '@/components/meetup/NextMeetupCard';
-import { Avatar, EmptyState, Screen, Text } from '@/components/ui';
+import { Avatar, Card, EmptyState, Icon, Screen, Text } from '@/components/ui';
 import { Colors } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { formatToday } from '@/lib/format';
@@ -80,6 +80,18 @@ export default function HomeScreen() {
           ))}
         </>
       ) : null}
+
+      {!loading ? (
+        <Card compact onPress={() => router.push('/rejoindre')} accessibilityLabel="Rejoindre avec un code">
+          <View style={styles.joinRow}>
+            <Icon name="plus" size={20} color={Colors.orange} />
+            <Text variant="bodyStrong" style={styles.joinText}>
+              J&apos;ai un code d&apos;invitation
+            </Text>
+            <Icon name="chevron" size={18} color={Colors.textSecondary} />
+          </View>
+        </Card>
+      ) : null}
     </Screen>
   );
 }
@@ -88,4 +100,6 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   greeting: { flex: 1, gap: 4 },
   loader: { marginTop: 40 },
+  joinRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  joinText: { flex: 1 },
 });

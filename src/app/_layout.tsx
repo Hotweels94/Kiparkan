@@ -74,7 +74,9 @@ function RootNavigator() {
         <Stack.Screen name="rdv/nouveau" options={{ presentation: 'modal' }} />
         <Stack.Screen name="rdv/[id]/index" />
         <Stack.Screen name="rdv/[id]/depart" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="rejoindre" options={{ presentation: 'modal' }} />
       </Stack.Protected>
+      <Stack.Screen name="r/[code]" />
     </Stack>
   );
 }
