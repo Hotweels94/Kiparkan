@@ -1,5 +1,5 @@
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AddressSearchModal } from '@/components/forms/AddressSearchModal';
@@ -10,7 +10,17 @@ import { Button, Icon, IconButton, Screen, SelectField, Text, TextField } from '
 import { Colors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import type { AddressResult } from '@/lib/geocoding';
-import { createMeetup, MAX_MONTHS_AHEAD, saveMyDeparture, TITLE_MAX, type Departure } from '@/lib/meetups';
+import {
+  computeDeparture,
+  createMeetup,
+  fetchMeetup,
+  MAX_MONTHS_AHEAD,
+  meetupPlace,
+  saveMyDeparture,
+  TITLE_MAX,
+  updateMeetup,
+  type Departure,
+} from '@/lib/meetups';
 import { registerForPush } from '@/lib/notifications';
 import type { TransportMode } from '@/lib/transport';
 
@@ -37,8 +47,13 @@ function validateArrival(arriveAt: Date) {
   return null;
 }
 
-/** Création de RDV (V2-E07 à E10) : quoi, où, quand, et mon départ. */
+/**
+ * Création de RDV (V2-E07 à E10) : quoi, où, quand, et mon départ.
+ * `?modifier=<id>` : l'organisateur modifie un RDV. `?refaire=<id>` : nouveau RDV au même endroit (P6).
+ */
 export default function NewMeetupScreen() {
+  const { modifier, refaire } = useLocalSearchParams<{ modifier?: string; refaire?: string }>();
+  const editing = !!modifier;
   const { profile } = useAuth();
   const [title, setTitle] = useState('');
   const [place, setPlace] = useState<AddressResult | null>(null);
@@ -51,6 +66,21 @@ export default function NewMeetupScreen() {
   const [timeError, setTimeError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Pré-remplissage pour modifier ou refaire un rendez-vous.
+  useEffect(() => {
+    const sourceId = modifier ?? refaire;
+    if (!sourceId) return;
+    fetchMeetup(sourceId)
+      .then((m) => {
+        if (!m) return;
+        setTitle(m.title);
+        setPlace(meetupPlace(m));
+        setPlaceName(m.placeName ?? '');
+        if (modifier) setArriveAt(m.arriveAt);
+      })
+      .catch((e) => console.warn(e));
+  }, [modifier, refaire]);
 
   const limits = useMemo(() => {
     const now = new Date();
@@ -67,6 +97,19 @@ export default function NewMeetupScreen() {
     setTimeError(arrivalError);
     if (!place || arrivalError) return;
     setSaving(true);
+    if (modifier) {
+      try {
+        await updateMeetup(modifier, { title, placeName, place, arriveAt });
+        // Nouveau lieu ou nouvelle heure : on relance le calcul pour tout le groupe.
+        computeDeparture(modifier, 'all');
+        close();
+      } catch (e) {
+        console.warn(e);
+        setError("Le rendez-vous n'a pas pu être modifié. Vérifie ta connexion et réessaie.");
+        setSaving(false);
+      }
+      return;
+    }
     try {
       const id = await createMeetup({ title, placeName, place, arriveAt });
       try {
@@ -89,7 +132,7 @@ export default function NewMeetupScreen() {
     <Screen>
       <View style={styles.header}>
         <Text variant="title" style={styles.headerTitle}>
-          Nouveau rendez-vous
+          {editing ? 'Modifier le rendez-vous' : 'Nouveau rendez-vous'}
         </Text>
         <IconButton icon="close" onPress={close} accessibilityLabel="Fermer" />
       </View>
@@ -97,7 +140,9 @@ export default function NewMeetupScreen() {
       <View style={styles.intro}>
         <Kip pose="happy" size={64} />
         <Text secondary style={styles.introText}>
-          Dis à Kip où et quand vous vous retrouvez. Chacun recevra son heure de départ.
+          {editing
+            ? 'Le groupe sera prévenu du changement et Kip recalculera les heures de départ.'
+            : 'Dis à Kip où et quand vous vous retrouvez. Chacun recevra son heure de départ.'}
         </Text>
       </View>
 
@@ -138,23 +183,25 @@ export default function NewMeetupScreen() {
         error={timeError}
       />
 
-      <View style={styles.section}>
-        <Text variant="overline">Mon départ</Text>
-        <DepartureEditor
-          departure={departure}
-          onDepartureChange={setDeparture}
-          transport={transport}
-          onTransportChange={setTransport}
-          near={place}
-        />
-      </View>
+      {!editing ? (
+        <View style={styles.section}>
+          <Text variant="overline">Mon départ</Text>
+          <DepartureEditor
+            departure={departure}
+            onDepartureChange={setDeparture}
+            transport={transport}
+            onTransportChange={setTransport}
+            near={place}
+          />
+        </View>
+      ) : null}
 
       {error ? (
         <Text variant="caption" color={Colors.danger}>
           {error}
         </Text>
       ) : null}
-      <Button label="Créer le rendez-vous" onPress={submit} loading={saving} />
+      <Button label={editing ? 'Enregistrer' : 'Créer le rendez-vous'} onPress={submit} loading={saving} />
       <View style={styles.bottom} />
 
       <AddressSearchModal

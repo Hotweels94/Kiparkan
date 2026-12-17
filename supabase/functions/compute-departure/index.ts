@@ -3,10 +3,13 @@
 // À pied, vélo, voiture : OpenRouteService.
 // Secrets dans Supabase (Edge Functions > Secrets) : ORS_API_KEY, et NAVITIA_TOKEN ou IDFM_PRIM_KEY.
 //
-// POST { meetup_id: string, scope?: 'me' | 'all' }
-// 'me' (défaut) : seulement l'appelant. 'all' : tout le groupe, réservé à l'organisateur.
+// POST { meetup_id: string, scope?: 'me' | 'all' }  (avec le jeton de l'utilisateur)
+//   'me' (défaut) : seulement l'appelant. 'all' : tout le groupe, réservé à l'organisateur.
+// POST { mode: 'due' }  (tâche pg_cron, avec la clé publique anon)
+//   Recalcule seulement ce que public.departure_due désigne (2 h et 20 min avant le départ,
+//   calculs manquants). Sans effet si rien n'est dû, et ne renvoie aucune donnée.
 
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 type Transport = 'walk' | 'bike' | 'car' | 'transit';
 
@@ -204,35 +207,15 @@ async function computeTrip(input: Input): Promise<Trip> {
   return streetTrip(input.transport, from, to, arriveAt);
 }
 
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Admin = SupabaseClient<any, 'public', any>;
 
-  const url = Deno.env.get('SUPABASE_URL')!;
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+type Result = { user_id: string; status: string; depart_at?: string; trip_minutes?: number };
 
-  const authHeader = req.headers.get('Authorization') ?? '';
-  const userClient = createClient(url, anonKey, { global: { headers: { Authorization: authHeader } } });
-  const { data: auth } = await userClient.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''));
-  const userId = auth.user?.id;
-  if (!userId) return json({ error: 'not_authenticated' }, 401);
-
-  const payload = await req.json().catch(() => ({}));
-  const meetupId: string | undefined = payload?.meetup_id;
-  const scope: 'me' | 'all' = payload?.scope === 'all' ? 'all' : 'me';
-  if (!meetupId) return json({ error: 'meetup_id_required' }, 400);
-
-  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
-  const { data, error } = await admin.rpc('departure_inputs', { p_meetup_id: meetupId });
-  if (error) return json({ error: 'inputs_failed', detail: error.message }, 500);
-  const rows = (data ?? []) as Input[];
-  if (!rows.some((r) => r.user_id === userId)) return json({ error: 'not_member' }, 403);
-  if (scope === 'all' && rows[0]?.organizer_id !== userId) return json({ error: 'organizer_only' }, 403);
-
-  const targets = scope === 'all' ? rows : rows.filter((r) => r.user_id === userId);
-  const results = [];
-  for (const row of targets) {
+/** Calcule et enregistre l'heure de départ des membres demandés d'un rendez-vous. */
+async function computeMembers(admin: Admin, meetupId: string, rows: Input[]): Promise<Result[]> {
+  const results: Result[] = [];
+  for (const row of rows) {
     if (row.status !== 'scheduled') {
       results.push({ user_id: row.user_id, status: 'not_scheduled' });
       continue;
@@ -245,9 +228,12 @@ Deno.serve(async (req) => {
       results.push({ user_id: row.user_id, status: 'no_origin' });
       continue;
     }
+    const attemptedAt = new Date().toISOString();
     try {
       const trip = await computeTrip(row);
-      const departAt = new Date(trip.leaveAt.getTime() - row.margin_minutes * 60 * 1000);
+      // Heure de départ arrondie à la minute inférieure.
+      const departMs = trip.leaveAt.getTime() - row.margin_minutes * 60 * 1000;
+      const departAt = new Date(Math.floor(departMs / 60000) * 60000);
       const tripMinutes = Math.max(1, Math.ceil(trip.durationSeconds / 60));
       const { error: updateError } = await admin
         .from('meetup_members')
@@ -255,16 +241,89 @@ Deno.serve(async (req) => {
           trip_minutes: tripMinutes,
           depart_at: departAt.toISOString(),
           route: { ...trip.route, margin_minutes: row.margin_minutes, arrive_at: row.arrive_at },
-          computed_at: new Date().toISOString(),
+          computed_at: attemptedAt,
+          compute_attempted_at: attemptedAt,
         })
         .eq('meetup_id', meetupId)
         .eq('user_id', row.user_id);
       if (updateError) throw updateError;
       results.push({ user_id: row.user_id, status: 'ok', depart_at: departAt.toISOString(), trip_minutes: tripMinutes });
     } catch (e) {
-      console.error('compute-departure', row.user_id, e);
+      console.error('compute-departure', meetupId, row.user_id, e);
+      await admin
+        .from('meetup_members')
+        .update({ compute_attempted_at: attemptedAt })
+        .eq('meetup_id', meetupId)
+        .eq('user_id', row.user_id);
       results.push({ user_id: row.user_id, status: 'error' });
     }
   }
-  return json({ results });
+  return results;
+}
+
+async function loadInputs(admin: Admin, meetupId: string) {
+  const { data, error } = await admin.rpc('departure_inputs', { p_meetup_id: meetupId });
+  if (error) throw error;
+  return (data ?? []) as Input[];
+}
+
+/** Mode tâche planifiée : ce qui est dû, regroupé par rendez-vous. */
+async function runDue(admin: Admin) {
+  const { data, error } = await admin.rpc('departure_due', { p_limit: 50 });
+  if (error) throw error;
+  const byMeetup = new Map<string, Set<string>>();
+  for (const row of (data ?? []) as { meetup_id: string; user_id: string }[]) {
+    if (!byMeetup.has(row.meetup_id)) byMeetup.set(row.meetup_id, new Set());
+    byMeetup.get(row.meetup_id)!.add(row.user_id);
+  }
+  let processed = 0;
+  for (const [meetupId, users] of byMeetup) {
+    const rows = (await loadInputs(admin, meetupId)).filter((r) => users.has(r.user_id));
+    processed += (await computeMembers(admin, meetupId, rows)).length;
+  }
+  return processed;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+
+  const url = Deno.env.get('SUPABASE_URL')!;
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const payload = await req.json().catch(() => ({}));
+
+  if (payload?.mode === 'due') {
+    try {
+      return json({ processed: await runDue(admin) });
+    } catch (e) {
+      console.error('compute-departure due', e);
+      return json({ error: 'due_failed' }, 500);
+    }
+  }
+
+  // Appel depuis l'app : le jeton de l'utilisateur est vérifié auprès de Supabase Auth.
+  const authHeader = req.headers.get('Authorization') ?? '';
+  const userClient = createClient(url, anonKey, { global: { headers: { Authorization: authHeader } } });
+  const { data: auth } = await userClient.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''));
+  const userId = auth.user?.id;
+  if (!userId) return json({ error: 'not_authenticated' }, 401);
+
+  const meetupId: string | undefined = payload?.meetup_id;
+  const scope: 'me' | 'all' = payload?.scope === 'all' ? 'all' : 'me';
+  if (!meetupId) return json({ error: 'meetup_id_required' }, 400);
+
+  let rows: Input[];
+  try {
+    rows = await loadInputs(admin, meetupId);
+  } catch (e) {
+    console.error('compute-departure inputs', e);
+    return json({ error: 'inputs_failed' }, 500);
+  }
+  if (!rows.some((r) => r.user_id === userId)) return json({ error: 'not_member' }, 403);
+  if (scope === 'all' && rows[0]?.organizer_id !== userId) return json({ error: 'organizer_only' }, 403);
+
+  const targets = scope === 'all' ? rows : rows.filter((r) => r.user_id === userId);
+  return json({ results: await computeMembers(admin, meetupId, targets) });
 });

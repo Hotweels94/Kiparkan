@@ -329,3 +329,34 @@ export function tripLabel(trip: MemberTrip) {
       : `${trip.tripMinutes} min`;
   return mode ? `${duration} ${how[mode]}` : duration;
 }
+
+/** L'organisateur modifie le rendez-vous. Le groupe est prévenu et les trajets sont recalculés côté serveur. */
+export async function updateMeetup(
+  id: string,
+  input: { title: string; placeName: string | null; place: AddressResult; arriveAt: Date },
+) {
+  const { error } = await supabase
+    .from('meetups')
+    .update({
+      title: input.title.trim() || null,
+      place_name: input.placeName?.trim() || null,
+      address: input.place.label,
+      location: toPoint(input.place.latitude, input.place.longitude),
+      arrive_at: input.arriveAt.toISOString(),
+    })
+    .eq('id', id);
+  if (error) throw error;
+}
+
+/** Lieu d'un rendez-vous existant, au format de la recherche d'adresse (pour modifier ou refaire). */
+export function meetupPlace(meetup: Meetup): AddressResult | null {
+  if (meetup.latitude == null || meetup.longitude == null) return null;
+  return {
+    id: `meetup-${meetup.id}`,
+    label: meetup.address,
+    name: meetup.address,
+    city: '',
+    latitude: meetup.latitude,
+    longitude: meetup.longitude,
+  };
+}

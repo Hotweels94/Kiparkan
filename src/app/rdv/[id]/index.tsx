@@ -365,7 +365,21 @@ export default function MeetupScreen() {
       </Card>
 
       {isOrganizer && upcoming ? (
-        <Button label="Annuler le rendez-vous" variant="ghost" onPress={confirmCancel} loading={cancelling} />
+        <>
+          <Button
+            label="Modifier le rendez-vous"
+            variant="secondary"
+            onPress={() => router.push({ pathname: '/rdv/nouveau', params: { modifier: meetup.id } })}
+          />
+          <Button label="Annuler le rendez-vous" variant="ghost" onPress={confirmCancel} loading={cancelling} />
+        </>
+      ) : null}
+      {!upcoming ? (
+        <Button
+          label="Refaire ce rendez-vous"
+          variant="secondary"
+          onPress={() => router.push({ pathname: '/rdv/nouveau', params: { refaire: meetup.id } })}
+        />
       ) : null}
       {!isOrganizer && me ? <Button label="Quitter le groupe" variant="ghost" onPress={confirmLeave} /> : null}
       <View style={styles.bottom} />

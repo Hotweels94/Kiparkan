@@ -59,5 +59,5 @@ supabase/migrations/  schéma de la base (appliqué sur le projet Supabase)
 5. [x] Heure de départ : fonction compute-departure (Navitia, OpenRouteService), affichage sur la page du RDV et l'accueil
 6. [x] Notifications : réponses, RDV modifié ou annulé, « Pars dans 10 min », « File ! » (pg_cron + Expo Push), onglet Alertes
 7. [ ] Abonnement (RevenueCat)
-8. [ ] Finitions
+8. [~] Finitions : profil réglable, supprimer le compte, modifier et refaire un RDV, nouveaux calculs (tâche à lancer : supabase/manual/recompute_cron.sql) ; reste icône, écran de démarrage, photo, hors ligne
 9. [ ] Bêta

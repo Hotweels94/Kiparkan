@@ -296,6 +296,11 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      delete_my_account: { Args: never; Returns: undefined }
+      departure_due: {
+        Args: { p_limit?: number }
+        Returns: { meetup_id: string; user_id: string }[]
+      }
       departure_inputs: {
         Args: { p_meetup_id: string }
         Returns: {
