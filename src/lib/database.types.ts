@@ -294,6 +294,22 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      departure_inputs: {
+        Args: { p_meetup_id: string }
+        Returns: {
+          arrive_at: string
+          dest_latitude: number
+          dest_longitude: number
+          margin_minutes: number
+          organizer_id: string
+          origin_latitude: number
+          origin_longitude: number
+          status: Database["public"]["Enums"]["meetup_status"]
+          transport: Database["public"]["Enums"]["transport_mode"]
+          unlocked: boolean
+          user_id: string
+        }[]
+      }
       get_meetup_members: {
         Args: { p_meetup_id: string }
         Returns: {

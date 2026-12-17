@@ -13,11 +13,24 @@ type Props = {
   people: { id: string; name: string }[];
   going: number;
   pending: number;
+  /** Texte quand l'heure de départ n'est pas affichée. */
+  hint?: string;
   onPress?: () => void;
 };
 
 /** Carte « Ton prochain rendez-vous » de l'accueil (V2-E15), heure de départ en grand. */
-export function NextMeetupCard({ title, placeName, arriveAt, departAt, tripLabel, people, going, pending, onPress }: Props) {
+export function NextMeetupCard({
+  title,
+  placeName,
+  arriveAt,
+  departAt,
+  tripLabel,
+  people,
+  going,
+  pending,
+  hint = 'Heure de départ en calcul',
+  onPress,
+}: Props) {
   return (
     <Card onPress={onPress} accessibilityLabel={`Ouvrir ${title}`}>
       <Badge
@@ -43,7 +56,7 @@ export function NextMeetupCard({ title, placeName, arriveAt, departAt, tripLabel
         </>
       ) : (
         <Text variant="caption" secondary>
-          Heure de départ en calcul
+          {hint}
         </Text>
       )}
       {people.length > 0 ? (

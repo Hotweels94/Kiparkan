@@ -253,3 +253,79 @@ export async function leaveMeetup(meetupId: string) {
     .eq('user_id', auth.user.id);
   if (error) throw error;
 }
+
+export type MemberTrip = {
+  unlocked: boolean;
+  departAt: Date | null;
+  tripMinutes: number | null;
+  transport: TransportMode | null;
+  route: TripRoute | null;
+};
+
+export type TripRoute = {
+  provider?: 'navitia' | 'openrouteservice';
+  mode?: TransportMode;
+  fallback_from?: TransportMode;
+  distance_m?: number;
+  transfers?: number;
+  sections?: {
+    kind: string;
+    line: string | null;
+    vehicle: string | null;
+    color: string | null;
+    direction: string | null;
+    from: string | null;
+    to: string | null;
+    duration_s: number;
+  }[];
+};
+
+/** Heure de départ et trajet de chaque membre (visibles si l'organisateur ou le membre est abonné). */
+export async function fetchTrips(meetupId: string): Promise<Map<string, MemberTrip>> {
+  const { data, error } = await supabase.rpc('get_meetup_members', { p_meetup_id: meetupId });
+  if (error) throw error;
+  return new Map(
+    (data ?? []).map((row) => [
+      row.user_id,
+      {
+        unlocked: !!row.unlocked,
+        departAt: row.depart_at ? new Date(row.depart_at) : null,
+        tripMinutes: row.trip_minutes ?? null,
+        transport: (row.transport as TransportMode | null) ?? null,
+        route: (row.route as TripRoute | null) ?? null,
+      },
+    ]),
+  );
+}
+
+export type ComputeStatus = 'ok' | 'locked' | 'no_origin' | 'not_scheduled' | 'error';
+
+/** Demande au serveur de (re)calculer l'heure de départ. 'all' : tout le groupe (organisateur). */
+export async function computeDeparture(meetupId: string, scope: 'me' | 'all' = 'me'): Promise<ComputeStatus> {
+  const { data, error } = await supabase.functions.invoke('compute-departure', {
+    body: { meetup_id: meetupId, scope },
+  });
+  if (error) {
+    console.warn(error);
+    return 'error';
+  }
+  const results = (data?.results ?? []) as { status: ComputeStatus }[];
+  return results[0]?.status ?? 'error';
+}
+
+/** « 38 min en transports », « 12 min à pied »… */
+export function tripLabel(trip: MemberTrip) {
+  if (trip.tripMinutes == null) return null;
+  const mode = trip.route?.fallback_from === 'transit' ? 'walk' : (trip.route?.mode ?? trip.transport);
+  const how: Record<TransportMode, string> = {
+    transit: 'en transports',
+    walk: 'à pied',
+    bike: 'à vélo',
+    car: 'en voiture',
+  };
+  const duration =
+    trip.tripMinutes >= 60
+      ? `${Math.floor(trip.tripMinutes / 60)} h ${String(trip.tripMinutes % 60).padStart(2, '0')}`
+      : `${trip.tripMinutes} min`;
+  return mode ? `${duration} ${how[mode]}` : duration;
+}

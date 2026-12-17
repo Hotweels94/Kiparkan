@@ -1,16 +1,19 @@
 import * as Clipboard from 'expo-clipboard';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, Share, StyleSheet, View } from 'react-native';
 
 import { Kip } from '@/components/kip/Kip';
+import { DepartureTime } from '@/components/meetup/DepartureTime';
 import { Avatar, Badge, Button, Card, Chip, EmptyState, Icon, IconButton, Screen, Text } from '@/components/ui';
 import { Colors, Fonts, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { formatDayLabel, formatTime } from '@/lib/format';
 import {
   cancelMeetup,
+  computeDeparture,
   countResponses,
+  fetchTrips,
   leaveMeetup,
   respondToMeetup,
   fetchMeetup,
@@ -20,6 +23,7 @@ import {
   type Departure,
   type Meetup,
   type MemberResponse,
+  type MemberTrip,
 } from '@/lib/meetups';
 import { transportIcon, transportLabel, type TransportMode } from '@/lib/transport';
 
@@ -34,6 +38,13 @@ const RESPONSE_COLOR: Record<MemberResponse, string> = {
   pending: Colors.textSecondary,
   not_going: Colors.danger,
 };
+
+function memberSubtitle(role: Meetup['members'][number]['role'], trip: MemberTrip | undefined) {
+  const parts = [];
+  if (role === 'organizer') parts.push('Organise');
+  if (trip?.unlocked && trip.departAt) parts.push(`part à ${formatTime(trip.departAt)}`);
+  return parts.join(' · ');
+}
 
 function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -51,20 +62,40 @@ export default function MeetupScreen() {
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [responding, setResponding] = useState(false);
+  const [trips, setTrips] = useState<Map<string, MemberTrip>>(new Map());
+  const [computing, setComputing] = useState(false);
+  const [computeFailed, setComputeFailed] = useState(false);
+  const autoComputed = useRef(false);
+
+  const compute = useCallback(async () => {
+    setComputing(true);
+    setComputeFailed(false);
+    const status = await computeDeparture(id);
+    setComputeFailed(status === 'error');
+    setTrips(await fetchTrips(id).catch(() => new Map()));
+    setComputing(false);
+  }, [id]);
 
   const load = useCallback(async () => {
     try {
-      const [m, d] = await Promise.all([fetchMeetup(id), fetchMyDeparture(id)]);
+      const [m, d, t] = await Promise.all([fetchMeetup(id), fetchMyDeparture(id), fetchTrips(id)]);
       setMeetup(m);
       setMine(d);
+      setTrips(t);
       setFailed(false);
+      // Départ renseigné mais pas encore calculé (juste après la création) : on lance le calcul une fois.
+      const myTrip = session ? t.get(session.user.id) : undefined;
+      if (m && isUpcoming(m) && d?.departure && myTrip?.unlocked && !myTrip.departAt && !autoComputed.current) {
+        autoComputed.current = true;
+        compute();
+      }
     } catch (e) {
       console.warn(e);
       setFailed(true);
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, session, compute]);
 
   useFocusEffect(
     useCallback(() => {
@@ -271,9 +302,15 @@ export default function MeetupScreen() {
               </Text>
             </View>
           </View>
-          <Text variant="caption" secondary>
-            Ton heure de départ s&apos;affichera ici, calculée selon ton trajet.
-          </Text>
+          <View style={styles.divider} />
+          <DepartureTime
+            trip={userId ? trips.get(userId) : undefined}
+            hasDeparture={!!mine?.departure}
+            computing={computing}
+            failed={computeFailed}
+            onRetry={compute}
+            isOrganizer={isOrganizer}
+          />
         </Card>
       ) : null}
 
@@ -307,9 +344,9 @@ export default function MeetupScreen() {
                 {member.firstName}
                 {member.userId === userId ? ' (toi)' : ''}
               </Text>
-              {member.role === 'organizer' ? (
+              {memberSubtitle(member.role, trips.get(member.userId)) ? (
                 <Text variant="caption" secondary>
-                  Organise
+                  {memberSubtitle(member.role, trips.get(member.userId))}
                 </Text>
               ) : null}
             </View>
@@ -351,6 +388,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
   },
   centerText: { textAlign: 'center' },
+  divider: { height: 1, backgroundColor: Colors.cardBorder, marginVertical: 4 },
   rsvp: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Spacing.sm },
   member: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingVertical: 4 },
   bottom: { height: Spacing.xxl },

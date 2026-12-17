@@ -6,7 +6,7 @@ import { DepartureEditor, departureKindFromLabel } from '@/components/forms/Depa
 import { Button, IconButton, Screen, Text } from '@/components/ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
-import { fetchMeetup, fetchMyDeparture, saveMyDeparture, type Departure } from '@/lib/meetups';
+import { computeDeparture, fetchMeetup, fetchMyDeparture, saveMyDeparture, type Departure } from '@/lib/meetups';
 import type { TransportMode } from '@/lib/transport';
 
 /** Modifier mon départ pour un rendez-vous (adresse et transport). */
@@ -40,6 +40,8 @@ export default function EditDepartureScreen() {
     setError(null);
     try {
       await saveMyDeparture(id, departure, transport);
+      // Nouveau trajet : on recalcule l'heure de départ avant de revenir au rendez-vous.
+      if (departure) await computeDeparture(id);
       close();
     } catch (e) {
       console.warn(e);

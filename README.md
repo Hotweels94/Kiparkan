@@ -56,7 +56,7 @@ supabase/migrations/  schéma de la base (appliqué sur le projet Supabase)
 2. [x] Comptes : connexion e-mail par code, prénom, onboarding
 3. [x] Créer un rendez-vous : lieu (géocodage IGN), date et heure, mon départ, page du RDV, accueil et historique
 4. [x] Inviter et répondre : code, lien kiparkan://r/CODE, je viens / je ne viens pas, quitter (page web et lien https quand on aura le domaine)
-5. [ ] Heure de départ (Navitia, OpenRouteService)
+5. [x] Heure de départ : fonction compute-departure (Navitia, OpenRouteService), affichage sur la page du RDV et l'accueil
 6. [ ] Notifications
 7. [ ] Abonnement (RevenueCat)
 8. [ ] Finitions

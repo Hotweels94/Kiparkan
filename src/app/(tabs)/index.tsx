@@ -1,4 +1,5 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { MeetupRow } from '@/components/meetup/MeetupRow';
@@ -7,7 +8,7 @@ import { Avatar, Card, EmptyState, Icon, Screen, Text } from '@/components/ui';
 import { Colors } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import { formatToday } from '@/lib/format';
-import { countResponses, type Meetup } from '@/lib/meetups';
+import { countResponses, fetchTrips, tripLabel, type Meetup, type MemberTrip } from '@/lib/meetups';
 import { useMyMeetups } from '@/lib/use-my-meetups';
 
 const openMeetup = (meetup: Meetup) => router.push({ pathname: '/rdv/[id]', params: { id: meetup.id } });
@@ -18,6 +19,26 @@ export default function HomeScreen() {
   const firstName = profile?.first_name ?? '';
   const { loading, error, upcoming, refresh, refreshing, reload } = useMyMeetups();
   const [next, ...later] = upcoming;
+  const nextId = next?.id;
+  const userId = profile?.id;
+  const [nextTrip, setNextTrip] = useState<{ meetupId: string; trip: MemberTrip | undefined } | null>(null);
+
+  // Heure de départ du prochain rendez-vous (si l'abonnement la débloque).
+  useFocusEffect(
+    useCallback(() => {
+      if (!nextId || !userId) return;
+      fetchTrips(nextId)
+        .then((trips) => setNextTrip({ meetupId: nextId, trip: trips.get(userId) }))
+        .catch((e) => console.warn(e));
+    }, [nextId, userId]),
+  );
+  const loadedTrip = nextTrip && nextTrip.meetupId === nextId ? nextTrip.trip : undefined;
+  const trip = loadedTrip?.unlocked ? loadedTrip : null;
+  const hint = !loadedTrip
+    ? 'Ouvre le rendez-vous pour voir ton départ'
+    : !loadedTrip.unlocked
+      ? 'Heure de départ avec Kiparkan+'
+      : 'Ouvre le rendez-vous pour calculer ton départ';
   const openNew = () => router.push('/rdv/nouveau');
 
   return (
@@ -48,8 +69,9 @@ export default function HomeScreen() {
             title={next.title}
             placeName={next.placeName ?? next.address}
             arriveAt={next.arriveAt}
-            departAt={null}
-            tripLabel={null}
+            departAt={trip?.departAt ?? null}
+            tripLabel={trip ? tripLabel(trip) : null}
+            hint={hint}
             people={next.members
               .filter((m) => m.response === 'going')
               .map((m) => ({ id: m.userId, name: m.firstName }))}

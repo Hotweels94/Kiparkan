@@ -1,0 +1,244 @@
+// Calcule l'heure de départ des membres d'un rendez-vous (lot 5).
+// Transports en commun : Navitia. À pied, vélo, voiture : OpenRouteService.
+// Secrets à définir dans Supabase (Edge Functions > Secrets) : NAVITIA_TOKEN, ORS_API_KEY.
+//
+// POST { meetup_id: string, scope?: 'me' | 'all' }
+// 'me' (défaut) : seulement l'appelant. 'all' : tout le groupe, réservé à l'organisateur.
+
+import { createClient } from 'npm:@supabase/supabase-js@2';
+
+type Transport = 'walk' | 'bike' | 'car' | 'transit';
+
+type Input = {
+  user_id: string;
+  origin_latitude: number | null;
+  origin_longitude: number | null;
+  transport: Transport;
+  margin_minutes: number;
+  arrive_at: string;
+  dest_latitude: number | null;
+  dest_longitude: number | null;
+  status: 'scheduled' | 'cancelled' | 'past';
+  organizer_id: string;
+  unlocked: boolean;
+};
+
+type Point = { lat: number; lon: number };
+
+type Trip = {
+  /** Heure à laquelle il faut partir, sans la marge. */
+  leaveAt: Date;
+  durationSeconds: number;
+  route: Record<string, unknown>;
+};
+
+const TIME_ZONE = 'Europe/Paris';
+const ORS_PROFILES: Record<Exclude<Transport, 'transit'>, string> = {
+  walk: 'foot-walking',
+  bike: 'cycling-regular',
+  car: 'driving-car',
+};
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+}
+
+/** Date au format Navitia (heure locale de Paris) : 20261217T193000. */
+function toNavitiaLocal(date: Date) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: TIME_ZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value]),
+  );
+  return `${parts.year}${parts.month}${parts.day}T${parts.hour}${parts.minute}${parts.second}`;
+}
+
+/** Lit une date Navitia comme si elle était en UTC : sert seulement à calculer des écarts. */
+function navitiaToFakeUtc(value: string) {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(value);
+  if (!m) throw new Error(`Date Navitia illisible : ${value}`);
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+}
+
+type NavitiaSection = {
+  type: string;
+  mode?: string;
+  duration?: number;
+  from?: { name?: string };
+  to?: { name?: string };
+  display_informations?: { commercial_mode?: string; code?: string; color?: string; direction?: string };
+};
+
+type NavitiaJourney = {
+  departure_date_time: string;
+  arrival_date_time: string;
+  duration: number;
+  nb_transfers?: number;
+  sections?: NavitiaSection[];
+};
+
+async function transitTrip(from: Point, to: Point, arriveAt: Date): Promise<Trip | null> {
+  const token = Deno.env.get('NAVITIA_TOKEN');
+  if (!token) throw new Error('NAVITIA_TOKEN manquant');
+  const requested = toNavitiaLocal(arriveAt);
+  const params = new URLSearchParams({
+    from: `${from.lon};${from.lat}`,
+    to: `${to.lon};${to.lat}`,
+    datetime: requested,
+    datetime_represents: 'arrival',
+    count: '3',
+  });
+  const response = await fetch(`https://api.navitia.io/v1/journeys?${params}`, {
+    headers: { Authorization: token },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const id = body?.error?.id;
+    // Pas de trajet en transports (trop court, zone non couverte) : on laissera la marche prendre le relais.
+    if (id === 'no_solution' || id === 'unknown_object' || id === 'no_origin_nor_destination' || id === 'date_out_of_bounds') {
+      return null;
+    }
+    throw new Error(`Navitia ${response.status} ${id ?? ''}`);
+  }
+  const journeys: NavitiaJourney[] = body.journeys ?? [];
+  if (journeys.length === 0) return null;
+  // Le trajet qui part le plus tard en arrivant à l'heure.
+  const onTime = journeys.filter((j) => j.arrival_date_time <= requested);
+  const pool = onTime.length > 0 ? onTime : journeys;
+  const best = pool.reduce((a, b) => (b.departure_date_time > a.departure_date_time ? b : a));
+  const leadMs = navitiaToFakeUtc(requested) - navitiaToFakeUtc(best.departure_date_time);
+  return {
+    leaveAt: new Date(arriveAt.getTime() - leadMs),
+    durationSeconds: best.duration,
+    route: {
+      provider: 'navitia',
+      mode: 'transit',
+      duration_s: best.duration,
+      transfers: best.nb_transfers ?? 0,
+      sections: (best.sections ?? [])
+        .filter((s) => s.type === 'public_transport' || s.type === 'street_network')
+        .map((s) => ({
+          kind: s.type === 'public_transport' ? 'transit' : (s.mode ?? 'walking'),
+          line: s.display_informations?.code ?? null,
+          vehicle: s.display_informations?.commercial_mode ?? null,
+          color: s.display_informations?.color ? `#${s.display_informations.color}` : null,
+          direction: s.display_informations?.direction ?? null,
+          from: s.from?.name ?? null,
+          to: s.to?.name ?? null,
+          duration_s: s.duration ?? 0,
+        })),
+    },
+  };
+}
+
+async function streetTrip(mode: Exclude<Transport, 'transit'>, from: Point, to: Point, arriveAt: Date): Promise<Trip> {
+  const key = Deno.env.get('ORS_API_KEY');
+  if (!key) throw new Error('ORS_API_KEY manquant');
+  const response = await fetch(`https://api.openrouteservice.org/v2/directions/${ORS_PROFILES[mode]}`, {
+    method: 'POST',
+    headers: { Authorization: key, 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ coordinates: [[from.lon, from.lat], [to.lon, to.lat]] }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`OpenRouteService ${response.status} ${body?.error?.message ?? ''}`);
+  const summary = body.routes?.[0]?.summary ?? {};
+  const duration = Math.round(summary.duration ?? 0);
+  return {
+    leaveAt: new Date(arriveAt.getTime() - duration * 1000),
+    durationSeconds: duration,
+    route: { provider: 'openrouteservice', mode, duration_s: duration, distance_m: Math.round(summary.distance ?? 0) },
+  };
+}
+
+async function computeTrip(input: Input): Promise<Trip> {
+  const from = { lat: input.origin_latitude!, lon: input.origin_longitude! };
+  const to = { lat: input.dest_latitude!, lon: input.dest_longitude! };
+  const arriveAt = new Date(input.arrive_at);
+  if (input.transport === 'transit') {
+    const trip = await transitTrip(from, to, arriveAt);
+    if (trip) return trip;
+    const walk = await streetTrip('walk', from, to, arriveAt);
+    return { ...walk, route: { ...walk.route, fallback_from: 'transit' } };
+  }
+  return streetTrip(input.transport, from, to, arriveAt);
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+
+  const url = Deno.env.get('SUPABASE_URL')!;
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+
+  const authHeader = req.headers.get('Authorization') ?? '';
+  const userClient = createClient(url, anonKey, { global: { headers: { Authorization: authHeader } } });
+  const { data: auth } = await userClient.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''));
+  const userId = auth.user?.id;
+  if (!userId) return json({ error: 'not_authenticated' }, 401);
+
+  const payload = await req.json().catch(() => ({}));
+  const meetupId: string | undefined = payload?.meetup_id;
+  const scope: 'me' | 'all' = payload?.scope === 'all' ? 'all' : 'me';
+  if (!meetupId) return json({ error: 'meetup_id_required' }, 400);
+
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const { data, error } = await admin.rpc('departure_inputs', { p_meetup_id: meetupId });
+  if (error) return json({ error: 'inputs_failed', detail: error.message }, 500);
+  const rows = (data ?? []) as Input[];
+  if (!rows.some((r) => r.user_id === userId)) return json({ error: 'not_member' }, 403);
+  if (scope === 'all' && rows[0]?.organizer_id !== userId) return json({ error: 'organizer_only' }, 403);
+
+  const targets = scope === 'all' ? rows : rows.filter((r) => r.user_id === userId);
+  const results = [];
+  for (const row of targets) {
+    if (row.status !== 'scheduled') {
+      results.push({ user_id: row.user_id, status: 'not_scheduled' });
+      continue;
+    }
+    if (!row.unlocked) {
+      results.push({ user_id: row.user_id, status: 'locked' });
+      continue;
+    }
+    if (row.origin_latitude == null || row.origin_longitude == null || row.dest_latitude == null || row.dest_longitude == null) {
+      results.push({ user_id: row.user_id, status: 'no_origin' });
+      continue;
+    }
+    try {
+      const trip = await computeTrip(row);
+      const departAt = new Date(trip.leaveAt.getTime() - row.margin_minutes * 60 * 1000);
+      const tripMinutes = Math.max(1, Math.ceil(trip.durationSeconds / 60));
+      const { error: updateError } = await admin
+        .from('meetup_members')
+        .update({
+          trip_minutes: tripMinutes,
+          depart_at: departAt.toISOString(),
+          route: { ...trip.route, margin_minutes: row.margin_minutes, arrive_at: row.arrive_at },
+          computed_at: new Date().toISOString(),
+        })
+        .eq('meetup_id', meetupId)
+        .eq('user_id', row.user_id);
+      if (updateError) throw updateError;
+      results.push({ user_id: row.user_id, status: 'ok', depart_at: departAt.toISOString(), trip_minutes: tripMinutes });
+    } catch (e) {
+      console.error('compute-departure', row.user_id, e);
+      results.push({ user_id: row.user_id, status: 'error' });
+    }
+  }
+  return json({ results });
+});
