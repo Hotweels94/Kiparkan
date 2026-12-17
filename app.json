@@ -39,6 +39,13 @@
         {
           "locationWhenInUsePermission": "Kiparkan utilise ta position pour calculer ton trajet jusqu'au rendez-vous."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#EE4E7A",
+          "defaultChannel": "default"
+        }
       ]
     ],
     "experiments": {

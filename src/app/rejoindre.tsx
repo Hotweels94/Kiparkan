@@ -7,6 +7,7 @@ import { Badge, Button, Card, Icon, IconButton, Screen, Text, TextField } from '
 import { Colors, Spacing } from '@/constants/theme';
 import { formatDayLabel, formatTime } from '@/lib/format';
 import { fetchMeetup, joinMeetup, previewInvite, type InvitePreview, type JoinError } from '@/lib/meetups';
+import { registerForPush } from '@/lib/notifications';
 import { parseInviteCode } from '@/lib/pending-invite';
 
 const JOIN_ERRORS: Record<JoinError | 'expired', string> = {
@@ -92,6 +93,7 @@ export default function JoinScreen() {
     setError(null);
     const result = await joinMeetup(code);
     if ('id' in result) {
+      registerForPush({ ask: true });
       router.replace({ pathname: '/rdv/[id]', params: { id: result.id, rejoint: '1' } });
       return;
     }

@@ -25,6 +25,7 @@ import {
   type MemberResponse,
   type MemberTrip,
 } from '@/lib/meetups';
+import { registerForPush } from '@/lib/notifications';
 import { transportIcon, transportLabel, type TransportMode } from '@/lib/transport';
 
 const RESPONSE_LABEL: Record<MemberResponse, string> = {
@@ -186,6 +187,7 @@ export default function MeetupScreen() {
     setResponding(true);
     try {
       await respondToMeetup(meetup.id, response);
+      registerForPush({ ask: true });
       await load();
     } catch (e) {
       console.warn(e);

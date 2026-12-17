@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import type { Tables } from './database.types';
+import { unregisterPush } from './notifications';
 import { supabase } from './supabase';
 
 export type Profile = Tables<'profiles'>;
@@ -58,6 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       refreshProfile: () => loadProfile(session?.user.id),
       signOut: async () => {
+        if (session) await unregisterPush(session.user.id);
         await supabase.auth.signOut();
       },
     }),

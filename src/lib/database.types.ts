@@ -133,9 +133,11 @@ export type Database = {
       notifications: {
         Row: {
           body: string | null
+          dedupe_key: string | null
           id: string
           kind: string
           meetup_id: string | null
+          pushed_at: string | null
           read_at: string | null
           sent_at: string
           title: string
@@ -334,6 +336,7 @@ export type Database = {
           transport: Database["public"]["Enums"]["transport_mode"]
         }[]
       }
+      register_push_token: { Args: { p_token: string }; Returns: undefined }
       join_meetup: { Args: { p_code: string }; Returns: string }
       preview_meetup: {
         Args: { p_code: string }

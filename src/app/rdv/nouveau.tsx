@@ -11,6 +11,7 @@ import { Colors, Spacing } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 import type { AddressResult } from '@/lib/geocoding';
 import { createMeetup, MAX_MONTHS_AHEAD, saveMyDeparture, TITLE_MAX, type Departure } from '@/lib/meetups';
+import { registerForPush } from '@/lib/notifications';
 import type { TransportMode } from '@/lib/transport';
 
 /** Par défaut : ce soir 20 h, ou demain 20 h s'il est déjà tard. */
@@ -74,6 +75,8 @@ export default function NewMeetupScreen() {
         // Le rendez-vous existe : le départ pourra être repris depuis sa page.
         console.warn(e);
       }
+      // Première création : Kip demande l'autorisation des notifications (rappels de départ, réponses).
+      registerForPush({ ask: true });
       router.replace({ pathname: '/rdv/[id]', params: { id, nouveau: '1' } });
     } catch (e) {
       console.warn(e);
